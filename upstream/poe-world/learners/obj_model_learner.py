@@ -153,7 +153,7 @@ class ObjModelLearner:
                     with_constraint=(len(self.constraint_synthesizers) > 0))
                 for idx in to_be_run_indices
             ]
-            asyncio.run(await_gather(to_be_run))
+            self._run_in_order(to_be_run)
             log.info(f'Current llm spending {self.llm.get_info()}')
             if len(to_be_run) > 0:
                 self._update_moe(self.transitions[:indices[-1] + 1])
@@ -172,7 +172,7 @@ class ObjModelLearner:
                                                 with_full_history=True)
                 for idx in to_be_run_indices
             ]
-            asyncio.run(await_gather(to_be_run))
+            self._run_in_order(to_be_run)
             log.info(f'Current llm spending {self.llm.get_info()}')
             if len(to_be_run) > 0:
                 self._update_moe(self.transitions[:indices[-1] + 1])
@@ -219,7 +219,7 @@ class ObjModelLearner:
                                             with_full_history=True)
             for idx in to_be_run_indices
         ]
-        asyncio.run(await_gather(to_be_run))
+        self._run_in_order(to_be_run)
         log.info(f'Current llm spending {self.llm.get_info()}')
         if len(to_be_run) > 0:
             self._update_moe(self.transitions, fast_fitting=False)
@@ -255,7 +255,7 @@ class ObjModelLearner:
                                             with_constraint=False)
             for idx in to_be_run_indices
         ]
-        asyncio.run(await_gather(to_be_run))
+        self._run_in_order(to_be_run)
         log.info(f'Current llm spending {self.llm.get_info()}')
         if len(to_be_run) > 0:
             self._update_moe(self.transitions, fast_fitting=True)
@@ -372,6 +372,16 @@ class ObjModelLearner:
 
         # Call async functions
         new_rules = await asyncio.gather(*args)
+        return lambda: self._add_new_rules(c, new_rules, with_constraint, with_full_history)
+
+    def _run_in_order(self, to_be_run) -> None:
+        # Ask the LLM about all transitions at once, but add the rules in transition order. Upstream added them
+        # in the order the replies arrived, so no two runs were alike, even from saved replies.
+        for add_rules in asyncio.run(await_gather(to_be_run)):
+            add_rules()
+
+    def _add_new_rules(self, c, new_rules, with_constraint, with_full_history) -> None:
+        x = c[-1]
 
         if x.output_game_state != GameState.RESTART and with_constraint:
             self.constraints.extend_rules(new_rules[-1], c[-1])

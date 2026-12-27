@@ -11,7 +11,8 @@ when the rules change. The target is the Kaggle
 |---|---|
 | A0: the authors' published models give the paper's accuracy here | **Passed**, 24 of 24 cells within 0.05 ([table](results/A0.md)) |
 | Runs offline, local model only | **Passed** in tests |
-| Learning with Qwen4-35B-A3B | In progress |
+| Qwen4-35B-A3B on Kaggle, internet off | **Works:** loads in 253 s, learned from 60 Pong frames in 395 s |
+| Learning whole demonstrations with Qwen-4 (A1-A3) | In progress |
 | Rule-change additions, GGA games | Not started |
 
 A0 uses models that GPT-4o wrote for the authors. It shows that the game setup and the scoring are right. It does
@@ -36,6 +37,8 @@ not show that Qwen-4 learns equally good rules.
 | Tokens are counted with Qwen-4's own local file | The old tokenizer was downloaded on first use |
 | WorldCoder's built-in GPT-4o programs load only with `worldcoder.use_shipped_code=True` | Otherwise seeds 0-2 of the baseline would silently use GPT-4o |
 | Pruning accepts an empty rule list | It crashed when the LLM wrote no object-creation rule |
+| Several functions in one LLM code block are split, and comments above them dropped | Qwen-4 writes some replies this way; 72 of 865 rules (8%) were being corrupted |
+| Rules are added in transition order, not in the order replies arrive | Otherwise no two runs are alike, even from saved replies |
 
 The learning method itself is unchanged.
 

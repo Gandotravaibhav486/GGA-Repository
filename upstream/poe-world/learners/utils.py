@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import string
 import logging
@@ -47,11 +48,30 @@ def partial_format(prompt, **kwargs):
     return prompt.format(**kwargs)
 
 
+def split_functions(code: str) -> List[str]:
+    """
+    Give each function its own string, starting at `def`. The rest of the code relies on both, which GPT-4o
+    always respected; Qwen4 sometimes writes several functions, each under a comment, in one block.
+    A block that already is one plain function is returned untouched, as is anything unexpected.
+    """
+    try:
+        nodes = ast.parse(code).body
+    except SyntaxError:
+        return [code]
+    if not nodes or not all(isinstance(n, ast.FunctionDef) and n.name.startswith(('alter_', 'get_', 'check_'))
+                            for n in nodes):
+        return [code]
+    if len(nodes) == 1 and code.startswith('def '):
+        return [code]
+    lines = code.split('\n')
+    return ['\n'.join(lines[n.lineno - 1:n.end_lineno]) for n in nodes]
+
+
 def process_llm_response_to_codes(x: str) -> List[str]:
     codes = []
     while x.find('```python\n') != -1:
         x = x[x.find('```python\n') + len('```python\n'):]
-        codes.append(x[:x.find('```')].strip('\t\n '))
+        codes.extend(split_functions(x[:x.find('```')].strip('\t\n ')))
         x = x[x.find('```') + len('```'):]
     return codes
 
