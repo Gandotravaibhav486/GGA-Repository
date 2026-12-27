@@ -50,6 +50,7 @@ def script(name, *args, log, timeout=3600):
     save(**{log: dict(rc=rc, seconds=round(time.time() - start))})
     if rc:
         print(text[-5000:], flush=True)
+        sys.exit(f'{name} failed')
     return text
 
 
@@ -58,6 +59,7 @@ t = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovide
 save(tests=t.stdout.strip().splitlines()[-1:])
 if t.returncode:
     print(t.stdout[-6000:], t.stderr[-2000:], flush=True)
+    sys.exit('tests failed: not starting the model')
 
 script('experiments/shipped_models.py', 'shipped', log='shipped.log')
 script('upstream/poe-world/make_observations.py', 'task=Pong', 'debug_mode=True', log='obs_pong.log')
