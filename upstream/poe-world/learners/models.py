@@ -446,6 +446,8 @@ class MoEObjModel(Model):
 
     def prune_programs(self) -> None:
         log.info('Prunning zero / negative weight programs')
+        if len(self.rules) == 0:  # the LLM may write no creation rule; upstream crashed here
+            return
         new_rules = []
         new_callables = []
         new_params = []

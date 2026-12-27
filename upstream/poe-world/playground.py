@@ -27,9 +27,9 @@ def set_seed(seed):
 
 def setup(config):
     cache_mode = 'disk_to_memory' if config.use_memory else 'disk'
-    llm = create_llm('gpt-4o-2024-08-06')
+    llm = create_llm(config.llm.model)
     llm.setup_cache(cache_mode, database_path=config.database_path)
-    llm.set_default_kwargs({'timeout': 60})
+    llm.set_default_kwargs({'timeout': config.llm.timeout, 'max_tokens': config.llm.max_tokens})
     return llm
 
 
@@ -291,7 +291,7 @@ def main(config):
     logging.getLogger("openai").setLevel(logging.WARNING)
 
     # Configure OpenAI/HuggingFace API
-    choose_provider(config.provider)
+    choose_provider(config.provider, config.llm)
 
     # Set random seeds
     set_seed(config.seed)

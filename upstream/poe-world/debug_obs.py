@@ -45,7 +45,7 @@ def set_seed(seed):
 @hydra.main(version_base=None, config_path="conf", config_name="config")
 def main(config: DictConfig):
     # Configure OpenAI/HuggingFace API
-    choose_provider(config.provider)
+    choose_provider(config.provider, config.llm)
 
     # Set random seeds
     set_seed(config.seed)

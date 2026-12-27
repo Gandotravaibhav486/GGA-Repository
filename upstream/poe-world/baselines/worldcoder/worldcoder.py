@@ -1,4 +1,5 @@
 import logging
+import dill as pickle
 
 from classes.helper import StateTransitionTriplet, are_two_obj_lists_equal, ObjList, ObjTypeInteractionSelector
 from learners.models import Model, Constraints
@@ -418,10 +419,22 @@ class WorldCoderModel(Model):
         
         if self.config.task.startswith('MontezumaRevenge'):
             self.constraints = Constraints('player', ObjTypeInteractionSelector('player'))
-            self.constraints.rules = popp_constraints
+            self.constraints.rules = self._constraint_rules()
             self.constraints.prepare_callables()
         else:
             self.constraints = Constraints('player', ObjTypeInteractionSelector('player'))
+
+    def _constraint_rules(self):
+        # The baseline borrows PoE-World's learned constraints. The list above came from a GPT-4o run; with a
+        # local model, borrow them from the matching PoE-World checkpoint instead.
+        if self.config.worldcoder.use_shipped_code:
+            return popp_constraints
+        path = self.config.worldcoder.constraints_from
+        if path is None:
+            log.warning('WorldCoder runs without constraints: worldcoder.constraints_from is not set')
+            return []
+        with open(path, 'rb') as f:
+            return pickle.load(f)[-1]
 
     def sample_next_scene(self,
                           obj_list_prev: ObjList,
@@ -492,17 +505,20 @@ class WorldCoder(WorldModelLearner):
         """
         self.c = c
         
-        if self.config.task.startswith('MontezumaRevenge') and self.config.seed == 0:
+        # The programs above were written by GPT-4o. They are loaded only when asked for (check A0), so that
+        # the baseline is normally written by the same local model as PoE-World.
+        shipped = self.config.worldcoder.use_shipped_code
+        if shipped and self.config.task.startswith('MontezumaRevenge') and self.config.seed == 0:
             self.world_model_code = montezuma_world_model_s0
-        elif self.config.task.startswith('MontezumaRevenge') and self.config.seed == 1:
+        elif shipped and self.config.task.startswith('MontezumaRevenge') and self.config.seed == 1:
             self.world_model_code = montezuma_world_model_s1
-        elif self.config.task.startswith('MontezumaRevenge') and self.config.seed == 2:
+        elif shipped and self.config.task.startswith('MontezumaRevenge') and self.config.seed == 2:
             self.world_model_code = montezuma_world_model_s2
-        elif self.config.task.startswith('Pong') and self.config.seed == 0:
+        elif shipped and self.config.task.startswith('Pong') and self.config.seed == 0:
             self.world_model_code = pong_world_model_s0
-        elif self.config.task.startswith('Pong') and self.config.seed == 1:
+        elif shipped and self.config.task.startswith('Pong') and self.config.seed == 1:
             self.world_model_code = pong_world_model_s1
-        elif self.config.task.startswith('Pong') and self.config.seed == 2:
+        elif shipped and self.config.task.startswith('Pong') and self.config.seed == 2:
             self.world_model_code = pong_world_model_s2
         else:
             llm = LLM(seed=self.config.seed)

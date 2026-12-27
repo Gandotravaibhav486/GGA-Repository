@@ -1,7 +1,8 @@
 from abc import ABC, abstractmethod
 import base64
-import tiktoken
 import os
+
+from .local import count_tokens
 
 
 def encode_image(image_path, high_quality=False):
@@ -74,16 +75,15 @@ class LLaMaChatFormatter(PromptFormatter):
         return prompt
     
     def tiklen_formatted_prompts(self, prompts):
-        return sum([len(self.enc.encode(prompt)) for prompt in prompts])
+        return sum([count_tokens(prompt) for prompt in prompts])
     
     def tiklen_outputs(self, outputs):
-        return sum([len(self.enc.encode(output)) for output in outputs])
+        return sum([count_tokens(output) for output in outputs])
 
 
 class OpenAIChatFormatter(PromptFormatter):
     def __init__(self, instruction=None, high_quality_image=False): 
         self.instruction = instruction
-        self.enc = tiktoken.get_encoding("cl100k_base")
         self.image_detail = {"detail": "high"} if high_quality_image else {}
         self.image_encoder = (lambda x: encode_image(x, True)) if high_quality_image else encode_image
 
@@ -162,12 +162,12 @@ class OpenAIChatFormatter(PromptFormatter):
         for prompt in prompts:
             for msg in prompt:
                 if isinstance(msg["content"], str):
-                    sm += len(self.enc.encode(msg['content']))
+                    sm += count_tokens(msg['content'])
                 else:
                     for content in msg["content"]:
                         for k,v in content.items():
                             if k == "text":
-                                sm += len(self.enc.encode(v))
+                                sm += count_tokens(v)
                             elif k == "type":
                                 continue 
                             elif k == "image_url":
@@ -180,4 +180,4 @@ class OpenAIChatFormatter(PromptFormatter):
         return sm
     
     def tiklen_outputs(self, outputs):
-        return sum([len(self.enc.encode(output)) if isinstance(output, str) else sum([len(self.enc.encode(sub_output)) for sub_output in output]) for output in outputs])
+        return sum([count_tokens(output) if isinstance(output, str) else sum([count_tokens(sub_output) for sub_output in output]) for output in outputs])

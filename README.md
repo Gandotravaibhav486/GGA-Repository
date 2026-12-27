@@ -1,0 +1,55 @@
+# GGA: Parliament of physics
+
+Tests whether [PoE-World](https://arxiv.org/abs/2505.10819) (many small, weighted rule programs written by an
+LLM) can learn game rules with an **open model and no internet**, and whether small additions help it recover
+when the rules change. The target is the Kaggle
+[Generalist Gaming Agent](https://www.kaggle.com/competitions/generalist-gaming-agent) competition.
+
+## Status
+
+| Step | Result |
+|---|---|
+| A0: the authors' published models give the paper's accuracy here | **Passed**, 24 of 24 cells within 0.05 ([table](results/A0.md)) |
+| Runs offline, local model only | **Passed** in tests |
+| Learning with Qwen4-35B-A3B | In progress |
+| Rule-change additions, GGA games | Not started |
+
+A0 uses models that GPT-4o wrote for the authors. It shows that the game setup and the scoring are right. It does
+not show that Qwen-4 learns equally good rules.
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `upstream/` | The authors' code. The first commit is unmodified; `git diff` against it shows every change |
+| `offline/` | Network guard, Qwen-4 server, bundle builder |
+| `experiments/` | Checks and comparisons |
+| `notebooks/` | Kaggle runs |
+| `results/` | Tables and raw scores |
+| `tests/` | `python -m pytest tests` |
+
+## Changes to the authors' code
+
+| Change | Why |
+|---|---|
+| Every LLM call goes to a model server on this machine | No internet, open models only |
+| Tokens are counted with Qwen-4's own local file | The old tokenizer was downloaded on first use |
+| WorldCoder's built-in GPT-4o programs load only with `worldcoder.use_shipped_code=True` | Otherwise seeds 0-2 of the baseline would silently use GPT-4o |
+| Pruning accepts an empty rule list | It crashed when the LLM wrote no object-creation rule |
+
+The learning method itself is unchanged.
+
+## Repeat check A0
+
+    pip install gymnasium==1.0.0 ale-py==0.10.1 "numpy<2" torch scipy pygame hydra-core==1.3.2 dill==0.3.8 \
+        termcolor tiktoken openai sqlalchemy opencv-python-headless pytest
+    export SDL_VIDEODRIVER=dummy PYTHONPATH=$PWD/upstream/poe-world:$PWD/upstream/poe-world/OC_Atari:$PWD/upstream/poe-world/openai-hf-interface
+    python upstream/poe-world/make_observations.py task=Pong debug_mode=True
+    python upstream/poe-world/make_observations.py task=MontezumaRevenge debug_mode=True
+    python experiments/shipped_models.py .
+    python offline/netguard.py experiments/a0_accuracy.py --cell mr_random --method poe --out results/a0
+    python experiments/a0_table.py
+
+## Safety
+
+PoE-World runs programs written by the LLM with `exec`. Run it in a container or a Kaggle notebook.

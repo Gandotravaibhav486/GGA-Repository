@@ -14,7 +14,13 @@ obs_suffix: '_basic'
 obs_index: -1
 obs_index_length: 1
 
-provider: openrouter
+provider: local
+llm:  # the local model server; see openai-hf-interface/openai_hf_interface/local.py
+  model: qwen4
+  base_url: http://127.0.0.1:8001/v1
+  max_tokens: 4096
+  timeout: 1800
+  enable_thinking: False
 database_path: null
 use_memory: False
 
@@ -91,3 +97,7 @@ eval:
   mode: 'full'
 
 no_constraints: False
+
+worldcoder:
+  use_shipped_code: False  # True: the authors' GPT-4o programs (seeds 0-2), used only by check A0
+  constraints_from: null  # player/final.pickle of the PoE-World run whose constraints the baseline borrows

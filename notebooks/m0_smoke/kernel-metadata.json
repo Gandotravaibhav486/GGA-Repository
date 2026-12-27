@@ -1,0 +1,15 @@
+{
+ "id": "vaibhav486/gga-parliament-m0-smoke",
+ "title": "gga-parliament-m0-smoke",
+ "code_file": "main.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": true,
+ "machine_shape": "NvidiaRtxPro6000",
+ "enable_internet": false,
+ "competition_sources": ["generalist-gaming-agent"],
+ "model_sources": ["huikang/qwen4-35b-a3b-fp8/Transformers/default/2"],
+ "dataset_sources": ["huikang/sglang-qwen4-cu130", "huikang/cuda-13-0-nvcc", "vaibhav486/gga-parliament-bundle"],
+ "kernel_sources": []
+}

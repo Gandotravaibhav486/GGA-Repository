@@ -4,8 +4,9 @@
 import os
 import json
 import copy
-import tiktoken
 import pickle
+
+from openai_hf_interface.local import count_tokens
 
 from .eval_code import eval_code
 
@@ -224,9 +225,8 @@ def abbr_repr(obj, max_len=100):
     else:
         return obj
 
-def count_tokens_for_openai(mess, model='gpt-4'):
-    enc = tiktoken.encoding_for_model(model)
-    return len(enc.encode(mess))
+def count_tokens_for_openai(mess):
+    return count_tokens(mess)
 
 def remove_noncompilable_code_blocks(code_blocks, prefix=''):
     idx = 0

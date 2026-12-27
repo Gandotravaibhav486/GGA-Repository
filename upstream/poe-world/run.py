@@ -79,7 +79,7 @@ def main(config: DictConfig):
     # log = configure_logging(config.debug_mode)
 
     # Configure OpenAI/HuggingFace API
-    choose_provider(config.provider)
+    choose_provider(config.provider, config.llm)
 
     # Set random seeds
     set_seed(config.random_seed)

@@ -43,10 +43,10 @@ class ObjModelLearner:
 
         # Create llm
         cache_mode = 'disk_to_memory' if self.config.use_memory else 'disk'
-        self.llm = create_llm('gpt-4o-2024-08-06' if self.config.provider ==
-                              'openai' else 'openai/gpt-4o-2024-08-06')
+        self.llm = create_llm(self.config.llm.model)
         self.llm.setup_cache(cache_mode, database_path=config.database_path)
-        self.llm.set_default_kwargs({'timeout': 60})
+        self.llm.set_default_kwargs({'timeout': self.config.llm.timeout,
+                                     'max_tokens': self.config.llm.max_tokens})
 
         # Create synthesizers
         self.normal_synthesizers = [

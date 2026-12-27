@@ -1,12 +1,9 @@
-import os
-import json
-from openai import AsyncOpenAI
-
 from .formatter import DoNothingFormatter, LLaMaChatFormatter, OpenAIChatFormatter
 from .openai import OpenAI_LLM, prompt_openai_single, prompt_openai_chat_single
 
 
 model_list = [
+    'qwen',
     'gpt-3.5',
     'gpt-4',
     'o1',

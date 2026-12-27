@@ -4,7 +4,7 @@ import os
 import copy
 from dataclasses import dataclass
 
-from openai import OpenAI #TODO: change it to OpenRouter
+from openai_hf_interface import local
 
 try:
     from sqlalchemy.orm import declarative_base
@@ -29,8 +29,14 @@ ENGINES = {
     for seed in range(1000)
 }
 
+def default_llm_args():
+    return {'model': local.SETTINGS['model'], 'temperature': 1.0, 'max_tokens': local.SETTINGS['max_tokens'],
+            'extra_body': local.extra_body()}
+
+
 class LLM:
-    def __init__(self, default_args={'model': 'gpt-4o', 'temperature': 1.0,}, seed=None,):
+    def __init__(self, default_args=None, seed=None,):
+        default_args = default_args or default_llm_args()
         self.llm = _LLM(default_args=copy.deepcopy(default_args), seed=seed,)
         self.tracker = LLMUsageTracker()
     def __call__(self, prompt, model_args=None):
@@ -46,14 +52,12 @@ class LLM:
         return self.llm.default_args
 
 class _LLM:
-    def __init__(self, default_args={'model': 'gpt-4o', 'temperature': 1.0,}, seed=0,):
+    def __init__(self, default_args=None, seed=0,):
+        default_args = default_args or default_llm_args()
         assert seed in ENGINES, f"seed: {seed} not in {ENGINES.keys()}"
         self.engine = ENGINES[seed]
         self.default_args = default_args
-        self.client = OpenAI(
-            base_url='https://openrouter.ai/api/v1',
-            api_key=os.environ['KEVIN_OPEN_ROUTER_KEY'],
-        )
+        self.client = local.make_client()
         self.local_tracker = LLMUsageTracker()
         self.nth_dict = {}
         self.cache_schema = FullLLMCache
@@ -183,6 +187,7 @@ class LLMUsageTracker:
         self.usage['completion_tokens'] += completion.usage.completion_tokens
         self.usage['prompt_tokens'] += completion.usage.prompt_tokens
         self.usage['total_tokens'] += completion.usage.total_tokens
+        # GPT-4o prices, kept only so that WorldCoder's $10 budget allows as many tokens as in the paper.
         self.usage['cost'] += 2.5e-6 * completion.usage.prompt_tokens + 1e-5 * completion.usage.completion_tokens
     def __str__(self):
         return str(self.usage)
