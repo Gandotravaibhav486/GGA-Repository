@@ -1,0 +1,65 @@
+"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR
+
+Three agents on the same games and seeds, 10 minutes each, one game at a time, internet off:
+  base        the host project's baseline: Qwen-4 picks moves from the screen
+  live        the host project's live agent: baseline plus a planner in one simulator written by Qwen-4
+  parliament  the same, with the movement of the simulator made of weighted PoE-World rules (gga_agent/)
+The host project's code is packed into the notebook, which stays private and is not committed here."""
+import base64
+import io
+import json
+import sys
+import tarfile
+from pathlib import Path
+
+HOST, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
+REPO = Path(__file__).resolve().parents[2]
+NAME = "gga-parliament-m2-four-games"
+sys.path[:0] = [str(HOST)]
+from bench.make_kaggle import MODELS, SETUP
+
+RUN = '''import json
+GAMES = 'asteroid_capitalist,blarglike,cavebots,off_line'
+ARMS = ['--arm', 'base=agents/baseline.py', '--arm', 'live=agents/live.py', '--arm', 'parliament=gga_agent/agent.py']
+def play(*a, out):
+    return subprocess.run([sys.executable, '-u', '-m', 'bench.run', *a, '--out', out], cwd=W).returncode
+print('cores', os.cpu_count(), flush=True)
+# does Qwen-4 write usable rules here at all? asked before hours are spent
+play('--arm', 'parliament=gga_agent/agent.py', '--games', 'off_line', '--repeats', '1', '--minutes', '4', out='/kaggle/working/first')
+e = json.loads(Path('/kaggle/working/first/parliament/off_line/r0/episode.json').read_text())
+s = e['agent_stats']
+notes = s.get('parliament', [])
+print(e['score'], e['raw'], e['speed'], e['warnings'], flush=True)
+for n in notes:
+    print({k: v for k, v in n.items() if k != 'program'}, flush=True)
+print([n['program'] for n in notes if n.get('program')][-1:], flush=True)
+rounds = [n for n in notes if 'proposed' in n]
+good = not e['crashed'] and not s['helper_dead'] and rounds and sum(n['proposed'] for n in rounds) >= 5 and any(sum(n['kept'].values()) for n in rounds)
+if not good:
+    print(open('/kaggle/working/server.log').read()[-2000:]); server.kill()
+    raise SystemExit('Qwen-4 gave no usable rules: the full run was not started')
+out = '/kaggle/working/runs/four'
+code = play(*ARMS, '--games', GAMES, '--repeats', '2', '--minutes', '10', '--budget-min', str(480 - (time.time() - T0) / 60), out=out)
+subprocess.run([sys.executable, '-u', 'gga_report.py', str(W), out, '/kaggle/working/scores.md'], cwd=W)
+server.terminate()
+subprocess.run('rm -rf /kaggle/working/runs/*/.gga_root /kaggle/working/first/.gga_root /kaggle/working/project', shell=True)
+assert code == 0
+'''
+
+m, buf = MODELS["qwen4"], io.BytesIO()
+with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+    for root, names in ((HOST, ("bench", "agents", "perception", "sim")), (REPO, ("gga_agent",))):
+        for d in names:
+            for p in sorted((root / d).rglob("*")):
+                if p.is_file() and "__pycache__" not in p.parts:
+                    tar.add(p, p.relative_to(root))
+    tar.add(REPO / "experiments/gga_report.py", "gga_report.py")
+cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, RUN]
+[compile(c, "cell", "exec") for c in cells]
+OUT.mkdir(parents=True, exist_ok=True)
+(OUT / f"{NAME}.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
+    "cells": [{"id": f"c{i}", "cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": c} for i, c in enumerate(cells)]}))
+(OUT / "kernel-metadata.json").write_text(json.dumps({"id": f"vaibhav486/{NAME}", "title": NAME, "code_file": f"{NAME}.ipynb", "language": "python", "kernel_type": "notebook",
+    "is_private": True, "enable_gpu": True, "machine_shape": "NvidiaRtxPro6000", "enable_internet": False, "competition_sources": ["generalist-gaming-agent"],
+    "model_sources": m["models"], "dataset_sources": ["teddybrown414/gga-practice-pack", *m["datasets"]], "kernel_sources": []}, indent=1))
+print(f"built {OUT} ({len(buf.getvalue()) // 1024} KB of code)")

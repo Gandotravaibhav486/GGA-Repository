@@ -13,6 +13,7 @@ when the rules change. The target is the Kaggle
 | Runs offline, local model only | **Passed** in tests |
 | Qwen4-35B-A3B on Kaggle, internet off | **Works:** loads in 253 s, learned from 60 Pong frames in 395 s |
 | Learning whole demonstrations with Qwen-4 (A1-A3) | In progress |
+| Four public GGA games: baseline, live agent, PoE-World rules (`gga_agent/`) | Running on Kaggle; no scores yet |
 | Rule-change additions, GGA games | Not started |
 
 A0 uses models that GPT-4o wrote for the authors. It shows that the game setup and the scoring are right. It does
