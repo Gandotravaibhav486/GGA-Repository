@@ -82,3 +82,19 @@ def test_no_hosted_model_left_in_the_source():
             continue
         hits += [f'{rel}: {line.strip()}' for line in path.read_text().splitlines() if bad.search(line)]
     assert not hits, hits
+
+
+def test_same_question_at_once_is_asked_once_and_nothing_is_fine(stub_server, tmp_path):
+    import asyncio
+    from openai_hf_interface import choose_provider, create_llm
+    url, seen = stub_server
+    choose_provider('local', {'base_url': url})
+    llm = create_llm('qwen4')
+    llm.setup_cache('disk', database_path=str(tmp_path / 'c.db'))
+
+    async def both():
+        return await asyncio.gather(*[llm.aprompt(['same', 'same', 'other'], temperature=0, seed=0) for _ in range(3)])
+    for _ in range(2):      # a second event loop, as learning uses one per step
+        assert all(len(r) == 3 for r in asyncio.run(both()))
+    assert len(seen) == 2 and llm.asking == {}
+    assert llm.prompt([]) == [] and asyncio.run(llm.aprompt([])) == []

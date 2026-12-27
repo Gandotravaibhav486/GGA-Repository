@@ -60,6 +60,7 @@ class OpenAI_LLM(LLMBase):
             'actual_calls': 0,
         }
         self.rng = np.random.default_rng(0)
+        self.asking = {}
         super().__init__(local.cache_name(self.model), formatter)
 
     def handle_kwargs(self, kwargs):
@@ -75,6 +76,8 @@ class OpenAI_LLM(LLMBase):
         return kwargs
 
     def prompt(self, prompts, **kwargs):
+        if len(prompts) == 0:       # a reply without the numbered list asked for leaves nothing to ask next
+            return []
         kwargs = self.handle_kwargs(kwargs)
 
         prompts = [self.formatter.format_prompt(prompt) for prompt in prompts]
@@ -92,6 +95,8 @@ class OpenAI_LLM(LLMBase):
         return [self.formatter.format_output(output) for output in outputs]
 
     async def aprompt(self, prompts, **kwargs):
+        if len(prompts) == 0:       # a reply without the numbered list asked for leaves nothing to ask next
+            return []
         kwargs = self.handle_kwargs(kwargs)
 
         prompts = [self.formatter.format_prompt(prompt) for prompt in prompts]
@@ -119,6 +124,22 @@ class OpenAI_LLM(LLMBase):
         return all_res
 
     async def _get_prompt_res(self, prompt, **kwargs):
+        # The same question asked twice at once must get one reply. Upstream sent both and saved only the last,
+        # so a run could not be repeated from its saved replies.
+        loop = asyncio.get_running_loop()
+        key = (id(loop), repr(prompt), repr(sorted(kwargs.items(), key=lambda x: x[0])))
+        lock, waiting = self.asking.get(key, (None, 0))
+        lock = lock or asyncio.Lock()
+        self.asking[key] = lock, waiting + 1
+        try:
+            async with lock:
+                return await self._ask(prompt, **kwargs)
+        finally:
+            lock, waiting = self.asking.pop(key)
+            if waiting > 1:
+                self.asking[key] = lock, waiting - 1
+
+    async def _ask(self, prompt, **kwargs):
         if 'n' in kwargs:
             n = kwargs['n']
         else:

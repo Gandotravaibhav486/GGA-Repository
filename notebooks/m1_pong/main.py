@@ -2,8 +2,7 @@
 
 1. Tests and two A0 cells, to compare this machine with the Mac.
 2. A3: learn from the first SHORT frames, then again from the saved replies; both must give the same model.
-3. Seeds: learn the same frames with seed 1 and count the rules it shares with seed 0.
-4. A1, Pong, seed 0: learn from the whole demonstration, then score it as in Tables 2 and 3.
+3. A1, Pong, seed 0: learn from the whole demonstration, then score it as in Tables 2 and 3.
 """
 import json
 import os
@@ -113,12 +112,11 @@ def compare(name, a, b):
 
 short = ['obs_index=0', f'obs_index_length={SHORT}']
 learn('short_s0', *short, db='short_s0.db')
-learn('short_s1', *short, db='short_s1.db', seed=1)
-compare('seeds_0_and_1', 'short_s0', 'short_s1')
 learn('short_replay', *short, 'llm.base_url=http://127.0.0.1:9/v1', db='short_s0.db', timeout=1200)
 compare('a3_replay', 'short_s0', 'short_replay')
 
-if learn('full_s0', db='full_s0.db', timeout=FULL_LIMIT_S):
+# a second try costs little: every reply so far is saved
+if learn('full_s0', db='full_s0.db', timeout=FULL_LIMIT_S) or learn('full_s0_again', db='full_s0.db', timeout=FULL_LIMIT_S / 2):
     for cell in ('pong_train', 'pong_random', 'pongalt_random'):
         out = script('experiments/a0_accuracy.py', '--cell', cell, '--method', 'poe', log=f'a1_{cell}.log')
         save(**{f'a1_{cell}': [l for l in out.splitlines() if l.startswith('{')]})

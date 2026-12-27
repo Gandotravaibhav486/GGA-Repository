@@ -1,0 +1,87 @@
+{
+ "tests": [
+  "22 passed, 20 warnings in 19.81s"
+ ],
+ "shipped.log": {
+  "rc": 0,
+  "seconds": 0
+ },
+ "obs_pong.log": {
+  "rc": 0,
+  "seconds": 35
+ },
+ "a0_pong_train.log": {
+  "rc": 0,
+  "seconds": 17
+ },
+ "a0_pong_train": [
+  "{\"cell\": \"pong_train\", \"method\": \"poe\", \"seed\": 0, \"n\": 650, \"full\": 0.48, \"partial\": 0.8746153846153839, \"seconds\": 17}"
+ ],
+ "a0_pong_random.log": {
+  "rc": 0,
+  "seconds": 24
+ },
+ "a0_pong_random": [
+  "{\"cell\": \"pong_random\", \"method\": \"poe\", \"seed\": 0, \"n\": 1000, \"full\": 0.056, \"partial\": 0.657666666666666, \"seconds\": 24}"
+ ],
+ "server_ready_seconds": 1496,
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 82429 MiB, 97887 MiB",
+ "short_s0.log": {
+  "rc": 0,
+  "seconds": 314
+ },
+ "short_s0_info": {
+  "last_spending": [
+   "[2026-12-27 16:23:38,587][main][INFO] - Current llm spending {'input_tokens': 118735, 'output_tokens': 100867, 'calls': 236, 'actual_input_tokens': 68072, 'actual_output_tokens': 54552, 'actual_calls': 132, 'cost_per_token': (0, 0), 'cost': 0.0, 'actual_cost': 0.0}"
+  ],
+  "truncated": 0,
+  "llm_errors": 0,
+  "broken_programs": 0,
+  "failed_rules": 172
+ },
+ "short_s1.log": {
+  "rc": 0,
+  "seconds": 303
+ },
+ "short_s1_info": {
+  "last_spending": [
+   "[2026-12-27 16:28:40,811][main][INFO] - Current llm spending {'input_tokens': 128183, 'output_tokens': 103358, 'calls': 254, 'actual_input_tokens': 68169, 'actual_output_tokens': 51593, 'actual_calls': 132, 'cost_per_token': (0, 0), 'cost': 0.0, 'actual_cost': 0.0}"
+  ],
+  "truncated": 0,
+  "llm_errors": 0,
+  "broken_programs": 2,
+  "failed_rules": 178
+ },
+ "seeds_0_and_1": [
+  "{\"identical\": false, \"types\": {\"ball\": {\"rules_a\": 35, \"rules_b\": 52, \"shared\": 6, \"max_weight_gap\": 0.319721}, \"enemy\": {\"rules_a\": 39, \"rules_b\": 45, \"shared\": 5, \"max_weight_gap\": 0.715129}, \"player\": {\"rules_a\": 94, \"rules_b\": 117, \"shared\": 34, \"max_weight_gap\": 0.465194}, \"wall\": {\"rules_a\": 12, \"rules_b\": 10, \"shared\": 0, \"max_weight_gap\": 0.0}, \"zone\": {\"rules_a\": 30, \"rules_b\": 29, \"shared\": 5, \"max_weight_gap\": 0.07231}}}"
+ ],
+ "short_replay.log": {
+  "rc": 0,
+  "seconds": 61
+ },
+ "short_replay_info": {
+  "last_spending": [
+   "[2026-12-27 16:29:44,529][main][INFO] - Current llm spending {'input_tokens': 127875, 'output_tokens': 113903, 'calls': 254, 'actual_input_tokens': 0, 'actual_output_tokens': 0, 'actual_calls': 0, 'cost_per_token': (0, 0), 'cost': 0.0, 'actual_cost': 0.0}"
+  ],
+  "truncated": 0,
+  "llm_errors": 0,
+  "broken_programs": 0,
+  "failed_rules": 129
+ },
+ "a3_replay": [
+  "{\"identical\": false, \"types\": {\"ball\": {\"rules_a\": 35, \"rules_b\": 19, \"shared\": 8, \"max_weight_gap\": 1.028385}, \"enemy\": {\"rules_a\": 39, \"rules_b\": 26, \"shared\": 17, \"max_weight_gap\": 0.401113}, \"player\": {\"rules_a\": 94, \"rules_b\": 114, \"shared\": 85, \"max_weight_gap\": 1.040347}, \"wall\": {\"rules_a\": 12, \"rules_b\": 9, \"shared\": 2, \"max_weight_gap\": 0.515249}, \"zone\": {\"rules_a\": 30, \"rules_b\": 4, \"shared\": 3, \"max_weight_gap\": 1.282919}}}"
+ ],
+ "full_s0.log": {
+  "rc": 1,
+  "seconds": 2270
+ },
+ "full_s0_info": {
+  "last_spending": [
+   "[2026-12-27 17:07:27,070][main][INFO] - Current llm spending {'input_tokens': 162520, 'output_tokens': 134636, 'calls': 325, 'actual_input_tokens': 155853, 'actual_output_tokens': 129416, 'actual_calls': 310, 'cost_per_token': (0, 0), 'cost': 0.0, 'actual_cost': 0.0}"
+  ],
+  "truncated": 1,
+  "llm_errors": 0,
+  "broken_programs": 7,
+  "failed_rules": 419
+ }
+}
