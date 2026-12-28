@@ -1,4 +1,4 @@
-"""Every setting of the three switches does its own thing and nothing else, no model: python gga_agent/tests/switches.py HOST_PROJECT"""
+"""Every setting of the switches does its own thing and nothing else, no model: python gga_agent/tests/switches.py HOST_PROJECT"""
 import itertools
 import json
 import os
@@ -8,14 +8,16 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HOST = Path(sys.argv[1]).resolve()
-NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX"
+NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX", "PARLIAMENT_METER", "PARLIAMENT_REAL_ENDS"
 ONE = '''
 import json, sys
 from types import SimpleNamespace
 from agents import live
-host_watch = live.Watch
+from agents import mind as host_mind
+host_watch, host_planner, host_referee = live.Watch, live.Planner, host_mind.Referee
 from gga_agent import agent, parliament as P
 from gga_agent.player import AskingWatch
+import gga_agent.mind
 at = lambda i, moving: dict(o=[[1, "k1", 5.0 * i * moving, 0, 9, 9, 0, 0]], me=1)
 film = lambda moving: [at(i, moving) for i in range(100)]
 MOUSE, KEYS = dict(controls="Left-click a block to dig it."), dict(controls="Use the arrow keys to move.")
@@ -32,7 +34,7 @@ def writer(through, *_, tune_s=20, **more):
 P.host_write, P.Parliament = writer, lambda *a: SimpleNamespace(calls=0, rules={})
 P.write(lambda *a: ["reply"], MOUSE, film(0), {}, b"")
 print(json.dumps(dict(asks=live.Watch is AskingWatch, still_mouse=seen(film(0), MOUSE), others=seen(film(1), MOUSE) and seen(film(0), KEYS) and seen(film(1), KEYS),
-                      tune_s=asked[0], waits=asked[1] == ["reply"], noted=P.NOTES[-1]["player_check"], state=a._summary()["switches"])))
+                      tune_s=asked[0], waits=asked[1] == ["reply"], noted=P.NOTES[-1]["player_check"], meter=live.Planner is not host_planner, referee=host_mind.Referee is not host_referee, state=a._summary()["switches"])))
 '''
 
 
@@ -44,10 +46,11 @@ def run(setting):
     return json.loads(p.stdout.splitlines()[-1])
 
 
-settings = [*itertools.product("01", repeat=3), (None,) * 3]
+settings = [a + ("0", "0") for a in itertools.product("01", repeat=3)] + [("1", "1", "0") + b for b in itertools.product("01", repeat=2)] + [(None,) * 5]
 with ThreadPoolExecutor(4) as ex:
     for s, got in zip(settings, ex.map(run, settings)):
-        player, fast, relax = (True, True, False) if s[0] is None else (v == "1" for v in s)      # unset: both fixes, strict check
-        want = dict(asks=player, still_mouse=not relax, others=True, tune_s=8 if fast else 20, waits=not fast, noted=not relax, state=dict(player=player, fast=fast, relax=relax))
+        player, fast, relax, meter, real = (True, True, False, True, True) if s[0] is None else (v == "1" for v in s)      # unset: everything but the relaxed check
+        want = dict(asks=player, still_mouse=not relax, others=True, tune_s=8 if fast else 20, waits=not fast, noted=not relax, meter=meter, referee=meter or real,
+                    state=dict(player=player, fast=fast, relax=relax, meter=meter, real_ends=real))
         assert got == want, (s, got, want)
-        print("player, fast, relax =", s, "ok")
+        print("player, fast, relax, meter, real ends =", s, "ok")

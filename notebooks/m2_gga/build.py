@@ -39,6 +39,7 @@ rounds = [n for n in notes if 'proposed' in n]
 good = not e['crashed'] and not s['helper_dead'] and rounds and sum(n['proposed'] for n in rounds) >= 5 and any(sum(n['kept'].values()) for n in rounds) \
     and any(n.get('with_ends') for n in notes)       # programs that know what ends a run: missing in the first run
 print('switches', s['switches'], flush=True)
+print('ends', s.get('ends'), flush=True)
 good = good and (not s['switches']['player'] or s['player']['used'] >= 10)                     # Qwen-4 names the player, and its answers are used
 print('player questions', s.get('player'), flush=True)
 if not good:

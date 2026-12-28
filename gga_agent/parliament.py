@@ -5,7 +5,8 @@ next velocity; the prediction is their weighted product; weights are fitted by L
 and the model is asked again only about transitions that the product explains badly.
 
 Different from the paper: things come from a tracker, not from game memory; velocities are pixels per frame in a mixture with a uniform floor;
-there are no hard constraints and no rules that create things. What ends a run and what scores is written by the host project's own second step.
+there are no hard constraints and no rules that create things. What ends a run and what scores is written by the host project's own second step,
+and, when something runs out, by a rule fitted to its readings (gga_agent/ends.py).
 
 write() has the interface of the host project's sim/writer.py: only who writes the movement program changes, so the checks, the planner and
 the fallback stay the same. The host project (packages sim, agents, perception, bench) is not part of this repository."""
@@ -24,6 +25,7 @@ from sim.join import join
 from sim.planner import controls
 from sim.sandbox import check, run
 
+from gga_agent import ends
 from gga_agent.switches import FAST, RELAX
 
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
@@ -363,7 +365,20 @@ def steered(frames, info, still=4.0, ahead=20, least=3):
 
 
 now = {}                                   # the parliament and the events of the game being played (one process per game)
-host_write = writer.write
+host_write, host_prompt, host_events_prompt = writer.write, brief.prompt, brief.events_prompt
+meter = lambda: None                       # what runs out in this game, when that is known: set by gga_agent/mind.py
+
+
+def prompt(info, frames, *a, **k):
+    return host_prompt(info, ends.without(frames), *a, **k)
+
+
+def events_prompt(info, frames, *a, **k):
+    m = now.get("meter")
+    return host_events_prompt(info, ends.without(frames), *a, **k) + (ends.words(m, frames) if m else "")
+
+
+brief.prompt, brief.events_prompt = prompt, events_prompt
 
 
 def write(ask, info, frames, looks, jpeg, **more):
@@ -372,8 +387,24 @@ def write(ask, info, frames, looks, jpeg, **more):
     p = now["parliament"] = Parliament(ask, info, frames[:len(frames) * 2 // 3], looks, jpeg)
     if old and FAST:                                      # a rewrite starts from the rules there are, weighted anew on the newer film
         p.rules.update({g: list(r) for g, r in old.rules.items()})
+    m, own = meter(), {}                                  # own: the model's events() without the meter's rule, by the text with it
+    now["meter"] = m if m and any(o[0] == ends.METER for f in frames for o in f["o"]) else None
     rounds, late, repairs, more = [], [], [], dict(more, tune_s=min(TUNE_S, more.get("tune_s", TUNE_S))) if FAST else more
     pool = ThreadPoolExecutor(1)
+
+    def with_meter(got, first):
+        """The replies with the rule for what runs out around them, and that rule alone among the first ones."""
+        if not now["meter"]:
+            return got
+        out = []
+        for a in got + ([dict(text=f"```python\n{ends.NOTHING}```", tokens=0, seconds=0, finish="stop")] if first else []):
+            part = writer.program(a["text"], "def events")
+            whole = part and ends.ruled(part, now["meter"])
+            if whole:
+                whole = writer.program(f"```python\n{whole}```", "def events")
+                own[f"```python\n{whole}```"] = f"```python\n{part}```"
+            out.append(dict(a, text=f"```python\n{whole}```") if whole else a)
+        return out
 
     def through(messages, n, tokens, temperature, think):
         content = messages[0]["content"]
@@ -383,13 +414,13 @@ def write(ask, info, frames, looks, jpeg, **more):
                 late.append(pool.submit(ask, messages, n, tokens, temperature, think))
                 return []
             repairs.append(len(messages) > 1)
-            got = []
+            got, messages = [], [dict(a, content=own.get(a["content"], a["content"])) if isinstance(a["content"], str) else a for a in messages]
             for get in [lambda: ask(messages, n, tokens, temperature, think)] + ([lambda: late.pop().result(timeout=WAIT_S)] if late and sum(repairs) == 2 else []):
                 try:
                     got = got + get()
                 except Exception as exc:                # one failed request must not lose the other
                     NOTES.append(dict(error=f"events: {type(exc).__name__}: {exc}"[:150]))
-            return got
+            return with_meter(got, first=not repairs[-1])
         if think:
             return []
         t = time.time()
