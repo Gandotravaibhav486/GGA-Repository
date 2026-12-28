@@ -351,7 +351,7 @@ def write(ask, info, frames, looks, jpeg, **more):
     def through(messages, n, tokens, temperature, think):
         content = messages[0]["content"]
         text = content if isinstance(content, str) else " ".join(c.get("text", "") for c in content)
-        if text.startswith(brief.EVENTS[:60]):                   # the second step: what ends a run and what scores
+        if brief.EVENTS[:60] in text:                   # the second step: what ends a run and what scores
             return ask(messages, n, tokens, temperature, think)
         if think:
             return []
@@ -361,7 +361,8 @@ def write(ask, info, frames, looks, jpeg, **more):
         return [dict(text=f"```python\n{code}```", tokens=0, seconds=time.time() - t, finish="stop")]
     r = host_write(through, info, frames, looks, jpeg, **more)
     now["events"] = next((c.get("part") for c in r["log"] if c.get("code") == r["code"]), None)
-    NOTES.append(dict(written=r["score"], constant_velocity=r["cv"], chosen=r["chosen"], trusted=r["trusted"], why=r["why"], rounds=len(rounds), rule_requests=p.calls, program=r["code"]))
+    NOTES.append(dict(written=r["score"], constant_velocity=r["cv"], chosen=r["chosen"], trusted=r["trusted"], why=r["why"], rounds=len(rounds), rule_requests=p.calls,
+                      with_ends=sum(bool(c.get("part")) and c["score"] is not None for c in r["log"]), program=r["code"]))
     return r
 
 

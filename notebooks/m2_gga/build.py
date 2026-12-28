@@ -1,4 +1,4 @@
-"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR
+"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun]
 
 Three agents on the same games and seeds, 10 minutes each, one game at a time, internet off:
   base        the host project's baseline: Qwen-4 picks moves from the screen
@@ -14,7 +14,9 @@ from pathlib import Path
 
 HOST, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 REPO = Path(__file__).resolve().parents[2]
-NAME = "gga-parliament-m2-four-games"
+RERUN = "--rerun" in sys.argv
+FIRST = "gga-parliament-m2-four-games"
+NAME = "gga-parliament-m2-rerun" if RERUN else FIRST
 sys.path[:0] = [str(HOST)]
 from bench.make_kaggle import MODELS, SETUP
 
@@ -34,11 +36,19 @@ for n in notes:
     print({k: v for k, v in n.items() if k != 'program'}, flush=True)
 print([n['program'] for n in notes if n.get('program')][-1:], flush=True)
 rounds = [n for n in notes if 'proposed' in n]
-good = not e['crashed'] and not s['helper_dead'] and rounds and sum(n['proposed'] for n in rounds) >= 5 and any(sum(n['kept'].values()) for n in rounds)
+good = not e['crashed'] and not s['helper_dead'] and rounds and sum(n['proposed'] for n in rounds) >= 5 and any(sum(n['kept'].values()) for n in rounds) \
+    and any(n.get('with_ends') for n in notes)       # programs that know what ends a run: missing in the first run
 if not good:
     print(open('/kaggle/working/server.log').read()[-2000:]); server.kill()
     raise SystemExit('Qwen-4 gave no usable rules: the full run was not started')
 out = '/kaggle/working/runs/four'
+import shutil
+before = next((p for p in Path('/kaggle/input').rglob('runs/four/base') if p.is_dir()), None)
+if RERUN:                                                    # the first run's games of the other two agents are kept, only parliament plays again
+    assert before, 'the first run is not attached'
+    for a in ('base', 'live'):
+        shutil.copytree(before.parent / a, Path(out) / a)
+    assert len(list(Path(out).glob('*/*/r*/episode.json'))) == 16
 code = play(*ARMS, '--games', GAMES, '--repeats', '2', '--minutes', '10', '--budget-min', str(480 - (time.time() - T0) / 60), out=out)
 subprocess.run([sys.executable, '-u', 'gga_report.py', str(W), out, '/kaggle/working/scores.md'], cwd=W)
 server.terminate()
@@ -54,12 +64,12 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 if p.is_file() and "__pycache__" not in p.parts:
                     tar.add(p, p.relative_to(root))
     tar.add(REPO / "experiments/gga_report.py", "gga_report.py")
-cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, RUN]
+cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"RERUN = {RERUN}\n" + RUN]
 [compile(c, "cell", "exec") for c in cells]
 OUT.mkdir(parents=True, exist_ok=True)
 (OUT / f"{NAME}.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
     "cells": [{"id": f"c{i}", "cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": c} for i, c in enumerate(cells)]}))
 (OUT / "kernel-metadata.json").write_text(json.dumps({"id": f"vaibhav486/{NAME}", "title": NAME, "code_file": f"{NAME}.ipynb", "language": "python", "kernel_type": "notebook",
     "is_private": True, "enable_gpu": True, "machine_shape": "NvidiaRtxPro6000", "enable_internet": False, "competition_sources": ["generalist-gaming-agent"],
-    "model_sources": m["models"], "dataset_sources": ["teddybrown414/gga-practice-pack", *m["datasets"]], "kernel_sources": []}, indent=1))
+    "model_sources": m["models"], "dataset_sources": ["teddybrown414/gga-practice-pack", *m["datasets"]], "kernel_sources": [f"vaibhav486/{FIRST}"] if RERUN else []}, indent=1))
 print(f"built {OUT} ({len(buf.getvalue()) // 1024} KB of code)")
