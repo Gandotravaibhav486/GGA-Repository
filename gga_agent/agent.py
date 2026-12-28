@@ -1,10 +1,12 @@
-"""The parliament agent: the host project's live agent (baseline, tracker, planner), with its helper process replaced by gga_agent/mind.py."""
+"""The parliament agent: the host project's live agent (baseline, tracker, planner), with its helper process replaced by
+gga_agent/mind.py and its tracker by gga_agent/player.py."""
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
 sys.path[:0] = [str(HERE.parents[1])]
 from agents import live                    # noqa: E402
+from gga_agent.player import OWN, AskingWatch   # noqa: E402
 
 
 class Helper(live.Helper):
@@ -16,8 +18,9 @@ class Helper(live.Helper):
             live.__file__ = was
 
 
-live.Helper = Helper
+live.Helper, live.Watch = Helper, AskingWatch
 
 
 class Agent(live.Agent):
-    pass
+    def _summary(self):
+        return dict(super()._summary(), player=dict(self.watch.count, identities=self.watch.p.own - OWN))

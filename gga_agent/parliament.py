@@ -25,6 +25,7 @@ from sim.sandbox import check, run
 
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
 WIDTH, FLOOR, REACH, BIN = 0.75, 0.02, 60, 0.5     # an expert's spread in px/frame, its uniform share, largest speed, grid of speeds
+GAIN, TUNE_S, WAIT_S = 0.02, 8, 60          # drop in surprise that makes a kind worth a third round; seconds for the search of numbers; longest wait for the reasoned events
 GROUPS, SAMPLES, KEEP, REPLIES = 6, 700, 5, 2      # kinds of moving things, transitions per kind, experts kept per kind, replies per question
 GRID = np.arange(-REACH, REACH + BIN, BIN)
 Z = float(np.exp(-np.abs(GRID) / WIDTH).sum())
@@ -215,11 +216,12 @@ class Parliament:
     def __init__(self, ask, info, frames, looks, jpeg):
         self.ask, self.info, self.rules = ask, info, defaultdict(lambda: list(BUILT_IN))
         self.size, self.weights, self.calls = [info["width"], info["height"]], {}, 0
+        self.asked, self.gained = defaultdict(int), {}
         self.see(frames, looks, jpeg)
 
     def see(self, frames, looks, jpeg):
         """The footage to learn from. `frames` must not contain what a program is judged on."""
-        self.frames = frames
+        self.frames, self.asked, self.gained = frames, defaultdict(int), {}
         text = brief.prompt(self.info, frames, looks)
         self.data = [writer_image(jpeg), {"type": "text", "text": ASK + "\nGAME: " + text.split("\nGAME: ", 1)[-1]}]
         self.at = [{o[0]: o for o in f["o"]} for f in frames]
@@ -314,11 +316,13 @@ class Parliament:
         if first or not self.weights:
             self.refit()
         before = share()
-        todo = [g for g in self.samples if first or self.cases(g)]
-        with ThreadPoolExecutor(3) as ex:
+        todo = [g for g in self.samples if self.cases(g) and (self.asked[g] < 2 or self.gained.get(g))]
+        if not todo and not first:
+            return None                                          # nothing left to ask: the program there is stands
+        with ThreadPoolExecutor(GROUPS) as ex:
             def one(g):
                 try:
-                    return self.screened(g, [a for a in dict.fromkeys(self.propose(g, first)) if a not in self.rules[g]])
+                    return self.screened(g, [a for a in dict.fromkeys(self.propose(g, not any(s for _, s in self.rules[g]))) if a not in self.rules[g]])
                 except Exception as exc:                         # a failed request must not lose the other kinds
                     NOTES.append(dict(error=f"{type(exc).__name__}: {exc}"[:150]))
                     return []
@@ -326,8 +330,12 @@ class Parliament:
         for g, rules in new.items():
             self.rules[g] = self.rules[g] + rules
         self.refit()
+        after = share()
+        for g in todo:
+            self.asked[g] += 1
+            self.gained[g] = self.gained.get(g, False) or before.get(g, 0) - after.get(g, 0) >= GAIN
         NOTES.append(dict(asked=len(todo), proposed=sum(map(len, new.values())), kept={g: sum(s is not None for _, s in self.rules[g]) for g in self.samples},
-                          surprised_before=before, surprised=share(), s=round(time.time() - t, 1)))
+                          surprised_before=before, surprised=after, s=round(time.time() - t, 1)))
         return self.program()
 
     def program(self):
@@ -339,30 +347,57 @@ def writer_image(jpeg):
     return {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}
 
 
+def steered(frames, still=4.0, ahead=20, least=3):
+    """The film without its player when that never moves: in a game played with the mouse nothing is steered, and a program must not wait to see it move."""
+    at, moved = [next((o[2:4] for o in f["o"] if o[0] == f["me"]), None) if f["me"] is not None else None for f in frames], 0
+    for i in range(0, len(frames) - ahead, 4):
+        a, b = at[i], at[i + ahead]
+        moved += a is not None and b is not None and frames[i]["me"] == frames[i + ahead]["me"] and abs(a[0] - b[0]) + abs(a[1] - b[1]) >= still
+    return frames if moved >= least else [dict(f, me=None) for f in frames]
+
+
 now = {}                                   # the parliament and the events of the game being played (one process per game)
 host_write = writer.write
 
 
 def write(ask, info, frames, looks, jpeg, **more):
     """The host's writer with the movement programs coming from the parliament: its first draft is round one, each repair another round on what is still surprising."""
+    old, frames = now.get("parliament"), steered(frames)
     p = now["parliament"] = Parliament(ask, info, frames[:len(frames) * 2 // 3], looks, jpeg)
-    rounds = []
+    if old:                                             # a rewrite starts from the rules there are, weighted anew on the newer film
+        p.rules.update({g: list(r) for g, r in old.rules.items()})
+    rounds, late, repairs, more = [], [], [], dict(more, tune_s=min(TUNE_S, more.get("tune_s", TUNE_S)))
+    pool = ThreadPoolExecutor(1)
 
     def through(messages, n, tokens, temperature, think):
         content = messages[0]["content"]
         text = content if isinstance(content, str) else " ".join(c.get("text", "") for c in content)
         if brief.EVENTS[:60] in text:                   # the second step: what ends a run and what scores
-            return ask(messages, n, tokens, temperature, think)
+            if think:                                   # reasoning takes most of a minute: it must not hold up the quick repairs, and is weighed with the last of them
+                late.append(pool.submit(ask, messages, n, tokens, temperature, think))
+                return []
+            repairs.append(len(messages) > 1)
+            got = []
+            for get in [lambda: ask(messages, n, tokens, temperature, think)] + ([lambda: late.pop().result(timeout=WAIT_S)] if late and sum(repairs) == 2 else []):
+                try:
+                    got = got + get()
+                except Exception as exc:                # one failed request must not lose the other
+                    NOTES.append(dict(error=f"events: {type(exc).__name__}: {exc}"[:150]))
+            return got
         if think:
             return []
         t = time.time()
         code = p.round(first=not rounds)
+        if code is None:
+            return []
         rounds.append(code)
         return [dict(text=f"```python\n{code}```", tokens=0, seconds=time.time() - t, finish="stop")]
     r = host_write(through, info, frames, looks, jpeg, **more)
+    pool.shutdown(wait=False)
     now["events"] = next((c.get("part") for c in r["log"] if c.get("code") == r["code"]), None)
     NOTES.append(dict(written=r["score"], constant_velocity=r["cv"], chosen=r["chosen"], trusted=r["trusted"], why=r["why"], rounds=len(rounds), rule_requests=p.calls,
-                      with_ends=sum(bool(c.get("part")) and c["score"] is not None for c in r["log"]), program=r["code"]))
+                      with_ends=sum(bool(c.get("part")) and c["score"] is not None for c in r["log"]), seconds=r["seconds"], first_s=r["first_s"], first_trusted_s=r["first_trusted_s"],
+                      steps=[(c["stage"], c.get("at_s"), c.get("tokens"), c.get("trusted")) for c in r["log"]], program=r["code"]))
     return r
 
 
@@ -371,6 +406,7 @@ def repair(ask, info, frames, looks, jpeg, code, size, better=.95):
     p, cut = now.get("parliament"), len(frames) * 2 // 3
     if p is None:
         return None
+    frames = steered(frames)
     pick, best = V.starts(frames, cut, len(frames)), None
     old = V.judge(code, frames, pick, size)
     if old["score"] is None and old["ok"]:
@@ -379,6 +415,8 @@ def repair(ask, info, frames, looks, jpeg, code, size, better=.95):
     p.refit()
     for make in (p.program, p.round):
         new = make()
+        if new is None:
+            continue
         new = join(new, now["events"]) if now.get("events") else new
         r = V.judge(new, frames, pick, size) if new else dict(ok=False, score=None)
         if r["ok"] and r["score"] is not None and r["failed"] <= .02 * len(pick) and (best is None or r["score"] < best["score"]):

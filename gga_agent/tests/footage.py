@@ -36,13 +36,13 @@ not code
 
 
 EVENTS = []
-stage = lambda messages: 'repair' if len(messages) > 1 else 'draft'
+stage = lambda messages, think: 'reasoned' if think else 'repair' if len(messages) > 1 else 'draft'
 
 
 def ask(messages, n, tokens, temperature, think):
     text = " ".join(c.get("text", "") for c in messages[0]["content"])
     if P.brief.EVENTS[:60] in text:
-        EVENTS.append(stage(messages))
+        EVENTS.append(stage(messages, think))
         return [dict(text="```python\ndef events(was, state, keys, mouse):\n    state.score += 0.1\n    if state.me is None:\n        state.dead = True\n```", tokens=1, seconds=0, finish="stop")]
     out = "".join(f"```python\ndef rule_{k}_{v}(o, state, keys, mouse):\n    if '{k}' in keys:\n        return {go.format(v=v)}\n    return None, None\n```\n" for k, go in KEYS.items() for v in (3, 5, 8))
     return [dict(text=out + (BROKEN if "THE PLAYER (o" in text else ""), tokens=1, seconds=0, finish="stop")]
@@ -60,7 +60,8 @@ for g in GAMES:
         print("   ", {k: v for k, v in n.items() if k != "program"})
     P.NOTES.clear()
     if "dead" in d["train"][0]:      # footage that knows when runs ended: the model must be asked what ends a run, and its answer must get into programs
-        assert {"draft", "repair"} <= set(EVENTS), f"never asked what ends a run: {EVENTS}"
+        assert {"draft", "repair", "reasoned"} <= set(EVENTS), f"never asked what ends a run: {EVENTS}"
+        assert sum(c["stage"] == "events repair 2" for c in r["log"]) >= 2, "the reasoned answer was not weighed"
         assert sum(bool(c.get("part")) for c in r["log"]) >= 2 and r["events_chars"] > 0, "the answer was lost"
         print("    asked what ends a run:", EVENTS)
     EVENTS.clear()

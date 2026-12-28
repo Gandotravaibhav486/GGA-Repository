@@ -1,4 +1,4 @@
-"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun]
+"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun NAME]
 
 Three agents on the same games and seeds, 10 minutes each, one game at a time, internet off:
   base        the host project's baseline: Qwen-4 picks moves from the screen
@@ -16,7 +16,7 @@ HOST, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 REPO = Path(__file__).resolve().parents[2]
 RERUN = "--rerun" in sys.argv
 FIRST = "gga-parliament-m2-four-games"
-NAME = "gga-parliament-m2-rerun" if RERUN else FIRST
+NAME = sys.argv[sys.argv.index("--rerun") + 1] if RERUN else FIRST
 sys.path[:0] = [str(HOST)]
 from bench.make_kaggle import MODELS, SETUP
 
@@ -38,6 +38,8 @@ print([n['program'] for n in notes if n.get('program')][-1:], flush=True)
 rounds = [n for n in notes if 'proposed' in n]
 good = not e['crashed'] and not s['helper_dead'] and rounds and sum(n['proposed'] for n in rounds) >= 5 and any(sum(n['kept'].values()) for n in rounds) \
     and any(n.get('with_ends') for n in notes)       # programs that know what ends a run: missing in the first run
+good = good and s['player']['used'] >= 10                     # Qwen-4 names the player, and its answers are used
+print('player questions', s.get('player'), flush=True)
 if not good:
     print(open('/kaggle/working/server.log').read()[-2000:]); server.kill()
     raise SystemExit('Qwen-4 gave no usable rules: the full run was not started')
