@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HOST = Path(sys.argv[1]).resolve()
-NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX", "PARLIAMENT_METER", "PARLIAMENT_REAL_ENDS"
+NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX", "PARLIAMENT_METER", "PARLIAMENT_REAL_ENDS", "PARLIAMENT_REST", "PARLIAMENT_AHEAD", "PARLIAMENT_MEASURE"
 ONE = '''
 import json, sys
 from types import SimpleNamespace
@@ -31,10 +31,20 @@ def writer(through, *_, tune_s=20, **more):
     text = [{"role": "user", "content": P.brief.EVENTS}]
     asked.extend([tune_s, through(text, 1, 1, 0, True)])
     return dict(code=None, log=[], score=None, cv=None, chosen=None, trusted=False, why="", seconds=0, first_s=None, first_trusted_s=None)
+Real = P.Parliament
 P.host_write, P.Parliament = writer, lambda *a: SimpleNamespace(calls=0, rules={})
 P.write(lambda *a: ["reply"], MOUSE, film(0), {}, b"")
+# a film in which the player runs, a rock rests and a rare thing drifts
+from sim import validator as V
+see = lambda i: dict(o=[[1, "k1", 50.0 + 3 * i, 9.0, 9.0, 9.0, 3.0, 0.0]] + [[q, "k3", 20.0 + 2.0 * i + q, 90.0, 9.0, 9.0, 2.0, 0.0] for q in ((2,) if i < 14 else ())], me=1, keys=[], mouse=None)
+F = [see(i) for i in range(200)]
+P.brief.prompt = lambda *a, **k: "\\nGAME: x"
+p = Real(None, dict(width=900, height=200), F, [], b"")
+p.refit()
+k3 = [round((V.simulate(p.program(), F, [6], [900, 200])["ends"][0]["2"][0] - F[6]["o"][1][2]) / 40, 1)]
 print(json.dumps(dict(asks=live.Watch is AskingWatch, still_mouse=seen(film(0), MOUSE), others=seen(film(1), MOUSE) and seen(film(0), KEYS) and seen(film(1), KEYS),
-                      tune_s=asked[0], waits=asked[1] == ["reply"], noted=P.NOTES[-1]["player_check"], meter=live.Planner is not host_planner, referee=host_mind.Referee is not host_referee, state=a._summary()["switches"])))
+                      tune_s=asked[0], waits=asked[1] == ["reply"], noted=P.NOTES[-1]["player_check"], meter=live.Planner is not host_planner, referee=host_mind.Referee is not host_referee,
+                      moves=[k3[0] == 1, bool(p.missed), bool(p.measured)], state=a._summary()["switches"])))
 '''
 
 
@@ -46,11 +56,12 @@ def run(setting):
     return json.loads(p.stdout.splitlines()[-1])
 
 
-settings = [a + ("0", "0") for a in itertools.product("01", repeat=3)] + [("1", "1", "0") + b for b in itertools.product("01", repeat=2)] + [(None,) * 5]
+settings = [a + ("0",) * 5 for a in itertools.product("01", repeat=3)] + [("1", "1", "0") + b + ("0",) * 3 for b in itertools.product("01", repeat=2)] + \
+    [("1", "1", "0", "1", "1") + b for b in itertools.product("01", repeat=3)] + [(None,) * 8]
 with ThreadPoolExecutor(4) as ex:
     for s, got in zip(settings, ex.map(run, settings)):
-        player, fast, relax, meter, real = (True, True, False, True, True) if s[0] is None else (v == "1" for v in s)      # unset: everything but the relaxed check
+        player, fast, relax, meter, real, rest, ahead, measure = (True, True, False) + (True,) * 5 if s[0] is None else (v == "1" for v in s)      # unset: everything but the relaxed check
         want = dict(asks=player, still_mouse=not relax, others=True, tune_s=8 if fast else 20, waits=not fast, noted=not relax, meter=meter, referee=meter or real,
-                    state=dict(player=player, fast=fast, relax=relax, meter=meter, real_ends=real))
+                    moves=[rest, ahead, measure], state=dict(player=player, fast=fast, relax=relax, meter=meter, real_ends=real, rest=rest, ahead=ahead, measure=measure))
         assert got == want, (s, got, want)
-        print("player, fast, relax, meter, real ends =", s, "ok")
+        print("player, fast, relax, meter, real ends, rest, ahead, measure =", s, "ok")

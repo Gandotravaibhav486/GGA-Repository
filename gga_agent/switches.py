@@ -6,4 +6,7 @@ FAST = os.environ.get("PARLIAMENT_FAST", "1") != "0"          # faster learning
 RELAX = os.environ.get("PARLIAMENT_RELAX", "0") == "1"        # the safety check does without the player in mouse games where it never moves; off unless asked for
 METER = os.environ.get("PARLIAMENT_METER", "1") != "0"        # programs know how much is left of what ends a run when it is used up: gga_agent/ends.py
 REAL = os.environ.get("PARLIAMENT_REAL_ENDS", "1") != "0"     # ends of runs that never happened are taken out: gga_agent/ends.py
-STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL)
+REST = os.environ.get("PARLIAMENT_REST", "1") != "0"          # kinds of things without rules keep their speed or stand still, whichever was right before; else all stand still
+AHEAD = os.environ.get("PARLIAMENT_AHEAD", "1") != "0"        # rules are chosen by where things are a second later, not by the next frame alone
+MEASURE = os.environ.get("PARLIAMENT_MEASURE", "1") != "0"    # one more rule per kind and direction, its numbers (friction, drift, what each key does) measured on the film
+STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE)

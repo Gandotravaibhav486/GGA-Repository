@@ -7,6 +7,7 @@ and the model is asked again only about transitions that the product explains ba
 Different from the paper: things come from a tracker, not from game memory; velocities are pixels per frame in a mixture with a uniform floor;
 there are no hard constraints and no rules that create things. What ends a run and what scores is written by the host project's own second step,
 and, when something runs out, by a rule fitted to its readings (gga_agent/ends.py).
+Rules are also chosen by one-second forecasts, and one rule per kind and direction is measured on the film (AHEAD, MEASURE in switches.py).
 
 write() has the interface of the host project's sim/writer.py: only who writes the movement program changes, so the checks, the planner and
 the fallback stay the same. The host project (packages sim, agents, perception, bench) is not part of this repository."""
@@ -26,12 +27,13 @@ from sim.planner import controls
 from sim.sandbox import check, run
 
 from gga_agent import ends
-from gga_agent.switches import FAST, RELAX
+from gga_agent.switches import AHEAD, FAST, MEASURE, RELAX, REST
 
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
 WIDTH, FLOOR, REACH, BIN = 0.75, 0.02, 60, 0.5     # an expert's spread in px/frame, its uniform share, largest speed, grid of speeds
 GAIN, TUNE_S, WAIT_S = 0.02, 8, 60          # drop in surprise that makes a kind worth a third round; seconds for the search of numbers; longest wait for the reasoned events
 GROUPS, SAMPLES, KEEP, REPLIES = 6, 700, 5, 2      # kinds of moving things, transitions per kind, experts kept per kind, replies per question
+AHEAD_S, MOMENTS, POOL, GAINED = 8, 60, 30, 0.02      # choosing rules by one-second forecasts: seconds, moments, rules per kind, widths a change must gain
 GRID = np.arange(-REACH, REACH + BIN, BIN)
 Z = float(np.exp(-np.abs(GRID) / WIDTH).sum())
 UNIFORM = FLOOR / len(GRID)
@@ -115,7 +117,7 @@ def step(state, keys, mouse):
     start(state)
     moves = []
     for o in state.objects:
-        experts = EXPERTS.get(group_of(o, state))
+        experts = EXPERTS.get(group_of(o, state)%(others)s)
         if experts is None:
             continue
         xs, ys = [], []
@@ -134,7 +136,7 @@ def step(state, keys, mouse):
 
 def reward(prev, new):
     return 0.0
-''' % dict(uniform=UNIFORM, peak=(1 - FLOOR) / Z, width=WIDTH)
+''' % dict(uniform=UNIFORM, peak=(1 - FLOOR) / Z, width=WIDTH, others=", ((rule_keep, 1.0),)" if REST else "")
 
 # runs every rule of a group for one frame and hands back what it said, as objects: the sandbox returns positions only
 PROBE = '''
@@ -217,11 +219,96 @@ def fit(said, real):
     return w, parts(w)[0].reshape(n, 2)
 
 
+def different(m):
+    """Which experts to keep of those that always say the same: the first of each. m: transitions x axes x experts."""
+    out = []
+    for j in range(m.shape[2]):
+        if j < len(BUILT_IN) or not any(np.allclose(m[:, :, i], m[:, :, j], atol=.05, equal_nan=True) for i in out) and not np.isnan(m[:, :, j]).all():
+            out.append(j)
+    return out
+
+
+FRICTION, SPAN, OWN_NAME = (0, .5, .7, .8, .9, .95, .98, 1), 10, "rule_measured_"
+
+
+def measured(frames, at, samples, player):
+    """Rules whose numbers come from the film: the next speed is friction x speed + drift + what each held key adds, for x and y apart. For a given friction
+    where a thing is SPAN frames later is linear in the rest, so that is fitted by least squares; the worst fifth (bumps, mix-ups) is left out each time.
+    Friction and keys are chosen by how well the numbers of one half of the film do on the other.
+    The player also stops where it was never seen to get past, if it was there often."""
+    rows, walls = [], [(None, None)] * 2
+    if player:
+        way = [at[i][f["me"]] for i, f in enumerate(frames) if not f.get("dead") and f["me"] in at[i]]
+        for a in (0, 1):
+            v = sorted(o[a + 2] for o in way)
+            if len(v) >= 100 and v[-3] - v[2] > 40:              # the two outermost are not trusted: the tracker slips
+                lo, hi = v[2], v[-3]
+                walls[a] = tuple(e if sum(abs(q - e) <= 1.5 for q in v) >= 10 else None for e in (lo, hi))
+    for i, k, *_ in samples:
+        if i < 4 or i + SPAN >= len(frames) or any(f.get("dead") for f in frames[i - 4:i + SPAN + 1]):
+            continue
+        was, here, then = at[i - 4].get(k), at[i][k], at[i + SPAN].get(k)
+        if was and then and max(abs(then[2] - here[2]), abs(then[3] - here[3])) < REACH * SPAN / 2:
+            rows.append((i, [(here[a] - was[a]) / 4 for a in (2, 3)], [then[a] - here[a] for a in (2, 3)], here[2:4]))
+    if len(rows) < 40:
+        return []
+    held = lambda f: set(f["keys"]) | ({"button"} if f["mouse"] and f["mouse"][2] else set())
+    down = [[held(frames[i + j]) for j in range(SPAN)] for i, *_ in rows]
+    count = defaultdict(int)
+    for h in down:
+        for name in set().union(*h):
+            count[name] += 1
+    names = sorted(n for n, c in count.items() if .03 * len(rows) < c) if player else []
+    out = []
+    part = np.array([i for i, *_ in rows]) < np.median([i for i, *_ in rows])
+    for a, axis in enumerate("xy"):
+        speed, go, here = (np.array([r[q][a] for r in rows]) for q in (1, 2, 3))
+        free = ~np.any([np.abs(q - e) <= 1.5 for e in walls[a] if e is not None for q in (here, here + go)] or [np.zeros(len(rows), bool)], axis=0)
+        free = free if min((free & part).sum(), (free & ~part).sum()) >= 20 else np.ones(len(rows), bool)
+
+        def off(miss, use):
+            return np.sort(miss[use])[:max(1, int(.8 * use.sum()))].mean()
+
+        def solve(c, some, use):
+            """(numbers, how far off each case is) for a friction and a choice of keys, fitted on the cases `use`."""
+            left = np.array([sum(c ** m for m in range(SPAN - j)) for j in range(SPAN)])          # how far a push in frame j has carried by the end
+            X = np.array([[left.sum()] + [sum(left[j] for j in range(SPAN) if n in h[j]) for n in some] for h in down])
+            y, fit_on = go - speed * sum(c ** (m + 1) for m in range(SPAN)), use
+            for _ in range(3):
+                b = np.linalg.solve(X[fit_on].T @ X[fit_on] + 1e-3 * np.eye(X.shape[1]), X[fit_on].T @ y[fit_on])
+                miss = np.abs(y - X @ b)
+                fit_on = use & (miss <= np.quantile(miss[use], .8))
+            return b, miss
+
+        def tested(c, some):                                     # numbers must hold on the half of the film they were not fitted on
+            return (off(solve(c, some, free & part)[1], free & ~part) + off(solve(c, some, free & ~part)[1], free & part)) / 2
+        best = min((tested(c, some) + .05 * len(some), c, tuple(some)) for some in ([], names) for c in FRICTION)
+        for n in names:                                          # a key that does nothing, or only comes with another one, is left out
+            some = tuple(q for q in best[2] if q != n)
+            if len(some) < len(best[2]):
+                best = min(best, (tested(best[1], some) + .05 * len(some), best[1], some))
+        plain = min((off(np.abs(go - c * SPAN * speed), free), c) for c in (0, 1))
+        if best[0] > .9 * plain[0]:
+            said = f"{plain[1]} * o.v{axis}"
+        else:
+            _, c, some = best
+            b = solve(c, some, free)[0]
+            said = f"{c} * o.v{axis} + {b[0] if abs(b[0]) >= .02 else 0:.3f}" + "".join(f" + ({v:.2f} if {'mouse and mouse[2]' if n == 'button' else f'{n!r} in keys'} else 0.0)" for n, v in zip(some, b[1:]))
+            if c:                                                # not faster than it was ever seen
+                top = 1.1 * max(np.abs(speed).max(), np.abs(go).max() / SPAN)
+                said = f"max(-{top:.1f}, min({top:.1f}, {said}))"
+        lo, hi = walls[a]
+        said = said if hi is None else f"min(max({hi:.1f} - o.{axis}, 0), {said})"
+        said = said if lo is None else f"max(min({lo:.1f} - o.{axis}, 0), {said})"
+        out.append((OWN_NAME + axis, f"def {OWN_NAME}{axis}(o, state, keys, mouse):\n    return {said + ', None' if a == 0 else 'None, ' + said}"))
+    return out
+
+
 class Parliament:
     def __init__(self, ask, info, frames, looks, jpeg):
         self.ask, self.info, self.rules = ask, info, defaultdict(lambda: list(BUILT_IN))
         self.size, self.weights, self.calls = [info["width"], info["height"]], {}, 0
-        self.asked, self.gained = defaultdict(int), {}
+        self.asked, self.gained, self.spare, self.missed = defaultdict(int), {}, {}, {}
         self.see(frames, looks, jpeg)
 
     def see(self, frames, looks, jpeg):
@@ -238,12 +325,24 @@ class Parliament:
                 q = self.at[i + 1].get(k)
                 if q and max(abs(q[2] - o[2]), abs(q[3] - o[3])) <= REACH:
                     found["player" if k == frames[i]["me"] else o[1]].append((i, k, q[2] - o[2], q[3] - o[3]))
+        self.moments = brief.spread(V.starts(frames, 0, len(frames)), MOMENTS)
         moving = {g: sum(abs(a[2]) + abs(a[3]) > 1 for a in v) for g, v in found.items()}
         some = sorted((g for g in found if moving[g] >= 15), key=lambda g: (g != "player", -moving[g]))[:GROUPS]
         self.samples = {}
         for g in some:                                           # half of them moving, or things at rest would hide the rest
             go, rest = ([a for a in found[g] if (abs(a[2]) + abs(a[3]) > 1) == m] for m in (True, False))
             self.samples[g] = sorted(brief.spread(go, SAMPLES // 2) + brief.spread(rest, SAMPLES // 2))
+        self.measured = {g: measured(frames, self.at, v, g == "player") for g, v in self.samples.items()} if MEASURE else {}
+        self.resting = self.at_rest({g: moving[g] / len(v) for g, v in found.items() if g not in self.samples}) if REST else []
+
+    def at_rest(self, kinds):
+        """Of the kinds nobody asks about, those better foreseen standing still than keeping their speed; of those never seen for a second, the ones
+        that mostly did not move. kinds: {kind: share of frames in which it moved}."""
+        ends = [{o[0]: (o[2], o[3]) for o in self.frames[s]["o"]} for s in self.moments]
+        by = defaultdict(list)
+        for r in V.items(self.frames, self.moments, ends):
+            by["player" if r[1] else r[0]].append((min(r[2], 3), min(r[4], 3)))      # still, mean speed of the last 5 frames
+        return [g for g, share in kinds.items() if (np.mean([a for a, _ in by[g]]) <= np.mean([b for _, b in by[g]]) if by[g] else share < .5)]
 
     def screened(self, g, rules):
         """The new rules that run at all and in time, tried together on a few moments and one by one only if that fails."""
@@ -273,22 +372,93 @@ class Parliament:
             out[g] = m
         return out
 
-    def refit(self):
+    def refit(self, choose=True):
         """Fits the weights of every group and prunes; keeps what each transition's surprise is."""
         self.weights, self.bad, self.guess = {}, {}, {}
+        for g, own in self.measured.items():                     # always those of the newest film
+            self.rules[g] = BUILT_IN + own + [r for r in self.rules[g] if r not in BUILT_IN and not r[0].startswith(OWN_NAME)]
+        if AHEAD:                                                # rules not in use now may be of use beside new ones, or on newer film
+            for g in self.samples:
+                self.rules[g] = list(dict.fromkeys(BUILT_IN + self.rules[g] + [r for r in self.spare.get(g, []) if not r[0].startswith(OWN_NAME)]))[:POOL]
         table = {g: self.rules[g] for g in self.samples}
         got = self.said(table) if table else {}
         if got is None:                                          # a rule that ran on a few moments does not on all: without the written ones
             for g in table:
                 self.rules[g] = list(BUILT_IN)
             got = self.said({g: self.rules[g] for g in table}) or {}
+        pool = {}
         for g, m in got.items():
             real = np.array([a[2:] for a in self.samples[g]], float)
+            if AHEAD:
+                one = different(m)
+                self.rules[g], m = [self.rules[g][j] for j in one], m[:, :, one]
+            pool[g] = self.rules[g], m, real
             w, _ = fit(m, real)
             order = sorted({0, *[j for j in np.argsort(-w) if w[j] > PRUNE][:KEEP]})      # 0: "keeps its velocity" stays, for when all else is silent
             w, nll = fit(m[:, :, order], real)
             self.rules[g], self.weights[g] = [self.rules[g][j] for j in order], w
             self.bad[g] = nll.sum(1) - 2 * -math.log(UNIFORM + (1 - FLOOR) / Z)
+        if AHEAD and choose and pool:
+            self.look_ahead(pool)
+
+    def misses(self, table, weights):
+        """Per kind, how far off its things are a second later, in widths: [first half, second half] of the moments; None when the program does not run."""
+        r = V.simulate(self.whole(table, weights), self.frames, self.moments, self.size, 12)
+        if not r["ok"]:
+            return None
+        by, mid = defaultdict(lambda: ([], [])), self.moments[len(self.moments) // 2]
+        for a in V.items(self.frames, self.moments, r["ends"]):
+            if a[7]:
+                by["player" if a[1] else a[0]][a[5] >= mid].append(min(a[2], 3))
+        return {g: v for g, v in by.items() if len(v[0]) + len(v[1]) >= 8}
+
+    def look_ahead(self, pool):
+        """The paper picks rules by the next frame alone. Planning needs the next second, where small errors add up and rules that repeat each other
+        push others out. So: from the paper's choice, from "keeps its speed", "stands still" and the measured rules, rules are added and taken out one at a time
+        while that brings the things of the kind nearer to where they really are a second later, in both halves of the film. The weights stay those of the likelihood."""
+        end, mean = time.time() + AHEAD_S, lambda v: float(np.mean(v[0] + v[1]))
+        index = {g: {r: j for j, r in enumerate(p[0])} for g, p in pool.items()}
+        now = {g: tuple(index[g][r] for r in self.rules[g]) for g in pool}
+        known, seen = {}, defaultdict(set)
+
+        def weigh(g, js):
+            if (g, js) not in known:
+                known[g, js] = fit(pool[g][1][:, :, list(js)], pool[g][2])
+            return known[g, js][0] if len(js) > 1 else np.ones(1)
+
+        def tried(sets):
+            return self.misses({g: [pool[g][0][j] for j in js] for g, js in sets.items()}, {g: weigh(g, js) for g, js in sets.items()})
+        best = tried(now)
+        if best is None:
+            return
+        queue = {g: [(index[g][r],) for r in BUILT_IN if r in index[g]] + [own] * (len(own) > 1) for g in now if g in best
+                 for own in [tuple(j for r, j in index[g].items() if r[0].startswith(OWN_NAME))]}
+        with ThreadPoolExecutor(4) as ex:
+            while any(queue.values()) and time.time() < end:
+                batch = []
+                for _ in range(4):
+                    one = {g: q.pop(0) for g, q in queue.items() if q}
+                    if one:
+                        batch.append(one)
+                got = list(ex.map(lambda one: tried({**now, **one}), batch))
+                for g in queue:
+                    seen[g] |= {frozenset(one[g]) for one in batch if g in one}
+                    good = [(mean(m[g]), one[g], m[g]) for one, m in zip(batch, got) if m and g in one and g in m]
+                    good = [a for a in good if a[0] < mean(best[g]) - GAINED and all(not v or np.mean(v) < np.mean(u) for v, u in zip(a[2], best[g]) if u)]
+                    if good:
+                        _, now[g], best[g] = min(good, key=lambda a: a[0])
+                        queue[g] = []
+                    if not queue[g] and (good or not seen[g, "all"]):
+                        seen[g, "all"].add(1)
+                        more = [tuple(a for a in now[g] if a != j) for j in now[g] if len(now[g]) > 1] + \
+                            [now[g] + (j,) for j in range(len(pool[g][0])) if j not in now[g] and len(now[g]) < KEEP + 1]
+                        queue[g] = [a for a in more if frozenset(a) not in seen[g]]
+        for g, js in now.items():
+            self.weights[g] = weigh(g, js)
+            self.bad[g] = known[g, js][1].sum(1) - 2 * -math.log(UNIFORM + (1 - FLOOR) / Z)
+            spare = [r for r in pool[g][0] if r not in {pool[g][0][j] for j in js}]
+            self.rules[g], self.spare[g] = [pool[g][0][j] for j in js], spare
+        self.missed = {g: round(mean(v), 3) for g, v in best.items()}
 
     def cases(self, g, n=8):
         """The transitions of a group that are explained worst, as text: one per moment."""
@@ -319,7 +489,7 @@ class Parliament:
         """Asks about the kinds that are not explained yet, adds the rules and fits again. Returns the program."""
         t, share = time.time(), lambda: {g: round(float((b >= SURPRISE).mean()), 3) for g, b in self.bad.items()}
         if first or not self.weights:
-            self.refit()
+            self.refit(choose=False)                             # new rules are about to come
         before = share()
         todo = [g for g in self.samples if (self.cases(g) and (self.asked[g] < 2 or self.gained.get(g)) if FAST else first or self.cases(g))]
         if FAST and not todo and not first:
@@ -327,7 +497,7 @@ class Parliament:
         with ThreadPoolExecutor(GROUPS if FAST else 3) as ex:
             def one(g):
                 try:
-                    return self.screened(g, [a for a in dict.fromkeys(self.propose(g, not any(s for _, s in self.rules[g]))) if a not in self.rules[g]])
+                    return self.screened(g, [a for a in dict.fromkeys(self.propose(g, not any(s and not n.startswith(OWN_NAME) for n, s in self.rules[g]))) if a not in self.rules[g]])
                 except Exception as exc:                         # a failed request must not lose the other kinds
                     NOTES.append(dict(error=f"{type(exc).__name__}: {exc}"[:150]))
                     return []
@@ -340,11 +510,15 @@ class Parliament:
             self.asked[g] += 1
             self.gained[g] = self.gained.get(g, False) or before.get(g, 0) - after.get(g, 0) >= GAIN
         NOTES.append(dict(asked=len(todo), proposed=sum(map(len, new.values())), kept={g: sum(s is not None for _, s in self.rules[g]) for g in self.samples},
-                          surprised_before=before, surprised=after, s=round(time.time() - t, 1)))
+                          surprised_before=before, surprised=after, **(dict(second_ahead=self.missed) if AHEAD else {}), s=round(time.time() - t, 1)))
         return self.program()
 
+    def whole(self, table, weights):
+        still = [g for g in self.resting if g not in table]
+        return assemble({**table, **{g: BUILT_IN[1:] for g in still}}, VOTE, "EXPERTS", {**weights, **{g: [1.0] for g in still}})
+
     def program(self):
-        return assemble({g: self.rules[g] for g in self.weights}, VOTE, "EXPERTS", self.weights)
+        return self.whole({g: self.rules[g] for g in self.weights}, self.weights)
 
 
 def writer_image(jpeg):
@@ -387,6 +561,7 @@ def write(ask, info, frames, looks, jpeg, **more):
     p = now["parliament"] = Parliament(ask, info, frames[:len(frames) * 2 // 3], looks, jpeg)
     if old and FAST:                                      # a rewrite starts from the rules there are, weighted anew on the newer film
         p.rules.update({g: list(r) for g, r in old.rules.items()})
+        p.spare.update(old.spare)
     m, own = meter(), {}                                  # own: the model's events() without the meter's rule, by the text with it
     now["meter"] = m if m and any(o[0] == ends.METER for f in frames for o in f["o"]) else None
     rounds, late, repairs, more = [], [], [], dict(more, tune_s=min(TUNE_S, more.get("tune_s", TUNE_S))) if FAST else more
