@@ -13,7 +13,7 @@ when the rules change. The target is the Kaggle
 | Runs offline, local model only | **Passed** in tests |
 | Qwen4-35B-A3B on Kaggle, internet off | **Works:** loads in 253 s, learned from 60 Pong frames in 395 s |
 | Learning whole demonstrations with Qwen-4 (A1-A3) | In progress |
-| Four public GGA games: baseline, live agent, PoE-World rules (`gga_agent/`) | First run: baseline 0.146, live agent 0.203; PoE-World's 0.126 is not a valid test because of a bug, rerun started ([details](results/m2/four_games_run1.md)) |
+| Four public GGA games: baseline, live agent, PoE-World rules (`gga_agent/`) | Baseline 0.146, live agent 0.203, PoE-World 0.185: no proven gain, and its planner played only in Off Line ([details](results/m2/four_games_run2.md); [first run, not valid](results/m2/four_games_run1.md)) |
 | Rule-change additions, GGA games | Not started |
 
 A0 uses models that GPT-4o wrote for the authors. It shows that the game setup and the scoring are right. It does
