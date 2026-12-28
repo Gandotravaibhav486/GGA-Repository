@@ -1,0 +1,92 @@
+{
+ "tests": [
+  "23 passed, 20 warnings in 19.51s"
+ ],
+ "shipped.log": {
+  "rc": 0,
+  "seconds": 0
+ },
+ "obs_pong.log": {
+  "rc": 0,
+  "seconds": 35
+ },
+ "a0_pong_train.log": {
+  "rc": 0,
+  "seconds": 17
+ },
+ "a0_pong_train": [
+  "{\"cell\": \"pong_train\", \"method\": \"poe\", \"seed\": 0, \"n\": 650, \"full\": 0.48, \"partial\": 0.8746153846153839, \"seconds\": 17}"
+ ],
+ "a0_pong_random.log": {
+  "rc": 0,
+  "seconds": 25
+ },
+ "a0_pong_random": [
+  "{\"cell\": \"pong_random\", \"method\": \"poe\", \"seed\": 0, \"n\": 1000, \"full\": 0.056, \"partial\": 0.657666666666666, \"seconds\": 24}"
+ ],
+ "server_ready_seconds": 1381,
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 82429 MiB, 97887 MiB",
+ "short_s0.log": {
+  "rc": 0,
+  "seconds": 228
+ },
+ "short_s0_info": {
+  "last_spending": [
+   "[2026-12-27 17:44:02,176][main][INFO] - Current llm spending {'input_tokens': 128064, 'output_tokens': 97452, 'calls': 254, 'actual_input_tokens': 28315, 'actual_output_tokens': 20249, 'actual_calls': 52, 'cost_per_token': (0, 0), 'cost': 0.0, 'actual_cost': 0.0}"
+  ],
+  "truncated": 0,
+  "llm_errors": 0,
+  "broken_programs": 22,
+  "failed_rules": 124
+ },
+ "short_replay.log": {
+  "rc": 0,
+  "seconds": 65
+ },
+ "short_replay_info": {
+  "last_spending": [
+   "[2026-12-27 17:45:07,751][main][INFO] - Current llm spending {'input_tokens': 128064, 'output_tokens': 97452, 'calls': 254, 'actual_input_tokens': 0, 'actual_output_tokens': 0, 'actual_calls': 0, 'cost_per_token': (0, 0), 'cost': 0.0, 'actual_cost': 0.0}"
+  ],
+  "truncated": 0,
+  "llm_errors": 0,
+  "broken_programs": 22,
+  "failed_rules": 124
+ },
+ "a3_replay": [
+  "{\"identical\": true, \"types\": {\"ball\": {\"rules_a\": 25, \"rules_b\": 25, \"shared\": 25, \"max_weight_gap\": 0.0}, \"enemy\": {\"rules_a\": 42, \"rules_b\": 42, \"shared\": 42, \"max_weight_gap\": 0.0}, \"player\": {\"rules_a\": 101, \"rules_b\": 101, \"shared\": 101, \"max_weight_gap\": 0.0}, \"wall\": {\"rules_a\": 4, \"rules_b\": 4, \"shared\": 4, \"max_weight_gap\": 0.0}, \"zone\": {\"rules_a\": 6, \"rules_b\": 6, \"shared\": 6, \"max_weight_gap\": 0.0}}}"
+ ],
+ "full_s0.log": {
+  "rc": 0,
+  "seconds": 5789
+ },
+ "full_s0_info": {
+  "last_spending": [
+   "[2026-12-27 19:21:13,562][main][INFO] - Current llm spending {'input_tokens': 1869830, 'output_tokens': 1438875, 'calls': 3760, 'actual_input_tokens': 189673, 'actual_output_tokens': 130881, 'actual_calls': 372, 'cost_per_token': (0, 0), 'cost': 0.0, 'actual_cost': 0.0}"
+  ],
+  "truncated": 0,
+  "llm_errors": 0,
+  "broken_programs": 73,
+  "failed_rules": 894
+ },
+ "a1_pong_train.log": {
+  "rc": 0,
+  "seconds": 27
+ },
+ "a1_pong_train": [
+  "{\"cell\": \"pong_train\", \"method\": \"poe\", \"seed\": 0, \"n\": 650, \"full\": 0.30923076923076925, \"partial\": 0.8333333333333323, \"seconds\": 23}"
+ ],
+ "a1_pong_random.log": {
+  "rc": 0,
+  "seconds": 35
+ },
+ "a1_pong_random": [
+  "{\"cell\": \"pong_random\", \"method\": \"poe\", \"seed\": 0, \"n\": 1000, \"full\": 0.035, \"partial\": 0.6321666666666657, \"seconds\": 31}"
+ ],
+ "a1_pongalt_random.log": {
+  "rc": 0,
+  "seconds": 54
+ },
+ "a1_pongalt_random": [
+  "{\"cell\": \"pongalt_random\", \"method\": \"poe\", \"seed\": 0, \"n\": 1002, \"full\": 0.0, \"partial\": 0.4173296264613643, \"seconds\": 50}"
+ ]
+}

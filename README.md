@@ -12,7 +12,7 @@ when the rules change. The target is the Kaggle
 | A0: the authors' published models give the paper's accuracy here | **Passed**, 24 of 24 cells within 0.05 ([table](results/A0.md)) |
 | Runs offline, local model only | **Passed** in tests |
 | Qwen4-35B-A3B on Kaggle, internet off | **Works:** loads in 253 s, learned from 60 Pong frames in 395 s |
-| Learning whole demonstrations with Qwen-4 (A1-A3) | In progress. First full Pong run crashed after 38 minutes and its replay check (A3) failed; both causes fixed, rerun started |
+| Learning whole demonstrations with Qwen-4 (A1-A3) | Pong seed 0: no full match with the paper (0.309 against 0.51 exact, demonstration); replay check passed ([details](results/m1/pong_seed0.md)). Rest not run |
 | Rule-change additions, GGA games | Not started |
 
 A0 uses models that GPT-4o wrote for the authors. It shows that the game setup and the scoring are right. It does
