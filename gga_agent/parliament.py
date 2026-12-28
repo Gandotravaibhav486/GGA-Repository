@@ -11,6 +11,7 @@ write() has the interface of the host project's sim/writer.py: only who writes t
 the fallback stay the same. The host project (packages sim, agents, perception, bench) is not part of this repository."""
 import ast
 import math
+import os
 import re
 import textwrap
 import time
@@ -21,10 +22,12 @@ import numpy as np
 from scipy.optimize import minimize
 from sim import brief, validator as V, writer
 from sim.join import join
+from sim.planner import controls
 from sim.sandbox import check, run
 
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
 WIDTH, FLOOR, REACH, BIN = 0.75, 0.02, 60, 0.5     # an expert's spread in px/frame, its uniform share, largest speed, grid of speeds
+PLAYER, FAST = (os.environ.get(k, "1") != "0" for k in ("PARLIAMENT_PLAYER", "PARLIAMENT_FAST"))      # each fix of 28 Dec by itself: 0 is as before it
 GAIN, TUNE_S, WAIT_S = 0.02, 8, 60          # drop in surprise that makes a kind worth a third round; seconds for the search of numbers; longest wait for the reasoned events
 GROUPS, SAMPLES, KEEP, REPLIES = 6, 700, 5, 2      # kinds of moving things, transitions per kind, experts kept per kind, replies per question
 GRID = np.arange(-REACH, REACH + BIN, BIN)
@@ -316,10 +319,10 @@ class Parliament:
         if first or not self.weights:
             self.refit()
         before = share()
-        todo = [g for g in self.samples if self.cases(g) and (self.asked[g] < 2 or self.gained.get(g))]
-        if not todo and not first:
+        todo = [g for g in self.samples if (self.cases(g) and (self.asked[g] < 2 or self.gained.get(g)) if FAST else first or self.cases(g))]
+        if FAST and not todo and not first:
             return None                                          # nothing left to ask: the program there is stands
-        with ThreadPoolExecutor(GROUPS) as ex:
+        with ThreadPoolExecutor(GROUPS if FAST else 3) as ex:
             def one(g):
                 try:
                     return self.screened(g, [a for a in dict.fromkeys(self.propose(g, not any(s for _, s in self.rules[g]))) if a not in self.rules[g]])
@@ -347,8 +350,11 @@ def writer_image(jpeg):
     return {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}
 
 
-def steered(frames, still=4.0, ahead=20, least=3):
-    """The film without its player when that never moves: in a game played with the mouse nothing is steered, and a program must not wait to see it move."""
+def steered(frames, info, still=4.0, ahead=20, least=3):
+    """The film without its player when that never moves in a game played with the mouse: nothing may be steered there, and a program must not wait to see it move.
+    In a game of keys alone there is somebody to steer, so the check of the player stays."""
+    if not PLAYER or not controls("", info["controls"])[1]:
+        return frames
     at, moved = [next((o[2:4] for o in f["o"] if o[0] == f["me"]), None) if f["me"] is not None else None for f in frames], 0
     for i in range(0, len(frames) - ahead, 4):
         a, b = at[i], at[i + ahead]
@@ -362,18 +368,18 @@ host_write = writer.write
 
 def write(ask, info, frames, looks, jpeg, **more):
     """The host's writer with the movement programs coming from the parliament: its first draft is round one, each repair another round on what is still surprising."""
-    old, frames = now.get("parliament"), steered(frames)
+    old, frames = now.get("parliament"), steered(frames, info)
     p = now["parliament"] = Parliament(ask, info, frames[:len(frames) * 2 // 3], looks, jpeg)
-    if old:                                             # a rewrite starts from the rules there are, weighted anew on the newer film
+    if old and FAST:                                      # a rewrite starts from the rules there are, weighted anew on the newer film
         p.rules.update({g: list(r) for g, r in old.rules.items()})
-    rounds, late, repairs, more = [], [], [], dict(more, tune_s=min(TUNE_S, more.get("tune_s", TUNE_S)))
+    rounds, late, repairs, more = [], [], [], dict(more, tune_s=min(TUNE_S, more.get("tune_s", TUNE_S))) if FAST else more
     pool = ThreadPoolExecutor(1)
 
     def through(messages, n, tokens, temperature, think):
         content = messages[0]["content"]
         text = content if isinstance(content, str) else " ".join(c.get("text", "") for c in content)
         if brief.EVENTS[:60] in text:                   # the second step: what ends a run and what scores
-            if think:                                   # reasoning takes most of a minute: it must not hold up the quick repairs, and is weighed with the last of them
+            if think and FAST:                          # reasoning takes most of a minute: it must not hold up the quick repairs, and is weighed with the last of them
                 late.append(pool.submit(ask, messages, n, tokens, temperature, think))
                 return []
             repairs.append(len(messages) > 1)
@@ -406,7 +412,7 @@ def repair(ask, info, frames, looks, jpeg, code, size, better=.95):
     p, cut = now.get("parliament"), len(frames) * 2 // 3
     if p is None:
         return None
-    frames = steered(frames)
+    frames = steered(frames, info)
     pick, best = V.starts(frames, cut, len(frames)), None
     old = V.judge(code, frames, pick, size)
     if old["score"] is None and old["ok"]:

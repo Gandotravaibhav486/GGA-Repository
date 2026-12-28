@@ -1,5 +1,6 @@
 """The parliament agent: the host project's live agent (baseline, tracker, planner), with its helper process replaced by
 gga_agent/mind.py and its tracker by gga_agent/player.py."""
+import os
 import sys
 from pathlib import Path
 
@@ -18,9 +19,11 @@ class Helper(live.Helper):
             live.__file__ = was
 
 
-live.Helper, live.Watch = Helper, AskingWatch
+live.Helper = Helper
+if PLAYER := os.environ.get("PARLIAMENT_PLAYER", "1") != "0":        # 0: the host's own tracker, as before the fix
+    live.Watch = AskingWatch
 
 
 class Agent(live.Agent):
     def _summary(self):
-        return dict(super()._summary(), player=dict(self.watch.count, identities=self.watch.p.own - OWN))
+        return dict(super()._summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))

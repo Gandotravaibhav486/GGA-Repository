@@ -4,7 +4,13 @@ Why the planner sat out three of four games: in Blarglike the tracker took a pat
 player at all, yet programs were refused for not seeing one move; and learning was slow.
 
 **Player** (`gga_agent/player.py`): Qwen-4 names the player every 4 s (every 12 s after the first minute) with the host project's guided tracker; the named
-player's picture is then searched for on every frame, and the player keeps one id. A "player" that never moves no longer counts as one.
+player's picture is then searched for on every frame, and the player keeps one id. A "player" that never moves no longer counts as one in games played with the mouse.
+
+**This relaxes the safety check** in such games: a program is then judged on everything else, not on the player. On the 28 recordings it applies to Canvas TD,
+2048 and one of two of Cavebots; the first two have no player. The first version of this rule, used by the Kaggle run gga-parliament-m2-fixes, applied to every game and also
+dropped the check in two Blarglike recordings, where there is a player. A Blarglike program accepted in that run needs a second look.
+
+**Switches:** `PARLIAMENT_PLAYER=0` and `PARLIAMENT_FAST=0` turn each fix off by itself. The Kaggle run has both on, so it cannot tell their effects apart.
 
 Share of moments with a moving player in which the true player is followed for a full second (what the safety check needs), the tracker alone -> now.
 Answers were simulated: the right name in at most 3 of 4 questions, 1.2 s late. True positions may lag the picture by 2 frames.

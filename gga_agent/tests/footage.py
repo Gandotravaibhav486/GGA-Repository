@@ -61,7 +61,7 @@ for g in GAMES:
     P.NOTES.clear()
     if "dead" in d["train"][0]:      # footage that knows when runs ended: the model must be asked what ends a run, and its answer must get into programs
         assert {"draft", "repair", "reasoned"} <= set(EVENTS), f"never asked what ends a run: {EVENTS}"
-        assert sum(c["stage"] == "events repair 2" for c in r["log"]) >= 2, "the reasoned answer was not weighed"
+        assert sum(c["stage"] == ("events repair 2" if P.FAST else "deep events") for c in r["log"]) >= (2 if P.FAST else 1), "the reasoned answer was not weighed"
         assert sum(bool(c.get("part")) for c in r["log"]) >= 2 and r["events_chars"] > 0, "the answer was lost"
         print("    asked what ends a run:", EVENTS)
     EVENTS.clear()
