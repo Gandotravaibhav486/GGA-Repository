@@ -1,0 +1,53 @@
+"""Every setting of the three switches does its own thing and nothing else, no model: python gga_agent/tests/switches.py HOST_PROJECT"""
+import itertools
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HOST = Path(sys.argv[1]).resolve()
+NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX"
+ONE = '''
+import json, sys
+from types import SimpleNamespace
+from agents import live
+host_watch = live.Watch
+from gga_agent import agent, parliament as P
+from gga_agent.player import AskingWatch
+at = lambda i, moving: dict(o=[[1, "k1", 5.0 * i * moving, 0, 9, 9, 0, 0]], me=1)
+film = lambda moving: [at(i, moving) for i in range(100)]
+MOUSE, KEYS = dict(controls="Left-click a block to dig it."), dict(controls="Use the arrow keys to move.")
+seen = lambda f, info: P.V.has_player(P.steered(f, info))
+live.Agent._summary = lambda self: {}
+a = object.__new__(agent.Agent)
+a.watch = SimpleNamespace(count={}, p=SimpleNamespace(own=agent.OWN))
+assert live.Watch in (host_watch, AskingWatch)
+asked = []
+def writer(through, *_, tune_s=20, **more):
+    text = [{"role": "user", "content": P.brief.EVENTS}]
+    asked.extend([tune_s, through(text, 1, 1, 0, True)])
+    return dict(code=None, log=[], score=None, cv=None, chosen=None, trusted=False, why="", seconds=0, first_s=None, first_trusted_s=None)
+P.host_write, P.Parliament = writer, lambda *a: SimpleNamespace(calls=0, rules={})
+P.write(lambda *a: ["reply"], MOUSE, film(0), {}, b"")
+print(json.dumps(dict(asks=live.Watch is AskingWatch, still_mouse=seen(film(0), MOUSE), others=seen(film(1), MOUSE) and seen(film(0), KEYS) and seen(film(1), KEYS),
+                      tune_s=asked[0], waits=asked[1] == ["reply"], noted=P.NOTES[-1]["player_check"], state=a._summary()["switches"])))
+'''
+
+
+def run(setting):
+    env = {k: v for k, v in os.environ.items() if k not in NAMES} | {k: v for k, v in zip(NAMES, setting) if v is not None}
+    env["PYTHONPATH"] = os.pathsep.join(map(str, (HOST, HOST / "agents", HOST / "data/gga_official", Path(__file__).resolve().parents[2])))
+    p = subprocess.run([sys.executable, "-c", ONE], env=env, capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr[-1500:]
+    return json.loads(p.stdout.splitlines()[-1])
+
+
+settings = [*itertools.product("01", repeat=3), (None,) * 3]
+with ThreadPoolExecutor(4) as ex:
+    for s, got in zip(settings, ex.map(run, settings)):
+        player, fast, relax = (True, True, False) if s[0] is None else (v == "1" for v in s)      # unset: both fixes, strict check
+        want = dict(asks=player, still_mouse=not relax, others=True, tune_s=8 if fast else 20, waits=not fast, noted=not relax, state=dict(player=player, fast=fast, relax=relax))
+        assert got == want, (s, got, want)
+        print("player, fast, relax =", s, "ok")

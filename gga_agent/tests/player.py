@@ -8,7 +8,6 @@ HOST = Path(sys.argv[1]).resolve()
 sys.path[:0] = [str(HOST), str(HOST / "agents"), str(HOST / "data/gga_official"), str(Path(__file__).resolve().parents[2])]
 import cv2
 import numpy as np
-from gga_agent.parliament import steered
 from gga_agent.player import Player
 
 W, H, TILE = 640, 480, 40
@@ -47,8 +46,4 @@ right = np.mean([d < 12 for _, d in film])
 print(f"on the figure in {right:.0%} of frames, {len({i for i, _ in film})} identities")
 assert right > .95 and len({i for i, _ in film}) == 1
 
-MOUSE, KEYS = dict(controls="Left-click a block to dig it."), dict(controls="Use the arrow keys to move.")
-at = lambda i, moving: dict(o=[[1, "k1", 5.0 * i * moving, 0, 9, 9, 0, 0]], me=1)
-assert steered([at(i, 1) for i in range(100)], MOUSE)[50]["me"] == 1 and steered([at(i, 0) for i in range(100)], MOUSE)[50]["me"] is None
-assert steered([at(i, 0) for i in range(100)], KEYS)[50]["me"] == 1            # keys alone: the player must still be seen moving
 print("ok")

@@ -11,7 +11,6 @@ write() has the interface of the host project's sim/writer.py: only who writes t
 the fallback stay the same. The host project (packages sim, agents, perception, bench) is not part of this repository."""
 import ast
 import math
-import os
 import re
 import textwrap
 import time
@@ -25,9 +24,10 @@ from sim.join import join
 from sim.planner import controls
 from sim.sandbox import check, run
 
+from gga_agent.switches import FAST, RELAX
+
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
 WIDTH, FLOOR, REACH, BIN = 0.75, 0.02, 60, 0.5     # an expert's spread in px/frame, its uniform share, largest speed, grid of speeds
-PLAYER, FAST = (os.environ.get(k, "1") != "0" for k in ("PARLIAMENT_PLAYER", "PARLIAMENT_FAST"))      # each fix of 28 Dec by itself: 0 is as before it
 GAIN, TUNE_S, WAIT_S = 0.02, 8, 60          # drop in surprise that makes a kind worth a third round; seconds for the search of numbers; longest wait for the reasoned events
 GROUPS, SAMPLES, KEEP, REPLIES = 6, 700, 5, 2      # kinds of moving things, transitions per kind, experts kept per kind, replies per question
 GRID = np.arange(-REACH, REACH + BIN, BIN)
@@ -352,8 +352,8 @@ def writer_image(jpeg):
 
 def steered(frames, info, still=4.0, ahead=20, least=3):
     """The film without its player when that never moves in a game played with the mouse: nothing may be steered there, and a program must not wait to see it move.
-    In a game of keys alone there is somebody to steer, so the check of the player stays."""
-    if not PLAYER or not controls("", info["controls"])[1]:
+    In a game of keys alone there is somebody to steer, so the check of the player stays. This relaxes the safety check, so it is done only when switched on."""
+    if not RELAX or not controls("", info["controls"])[1]:
         return frames
     at, moved = [next((o[2:4] for o in f["o"] if o[0] == f["me"]), None) if f["me"] is not None else None for f in frames], 0
     for i in range(0, len(frames) - ahead, 4):
@@ -401,7 +401,7 @@ def write(ask, info, frames, looks, jpeg, **more):
     r = host_write(through, info, frames, looks, jpeg, **more)
     pool.shutdown(wait=False)
     now["events"] = next((c.get("part") for c in r["log"] if c.get("code") == r["code"]), None)
-    NOTES.append(dict(written=r["score"], constant_velocity=r["cv"], chosen=r["chosen"], trusted=r["trusted"], why=r["why"], rounds=len(rounds), rule_requests=p.calls,
+    NOTES.append(dict(player_check=V.has_player(frames), written=r["score"], constant_velocity=r["cv"], chosen=r["chosen"], trusted=r["trusted"], why=r["why"], rounds=len(rounds), rule_requests=p.calls,
                       with_ends=sum(bool(c.get("part")) and c["score"] is not None for c in r["log"]), seconds=r["seconds"], first_s=r["first_s"], first_trusted_s=r["first_trusted_s"],
                       steps=[(c["stage"], c.get("at_s"), c.get("tokens"), c.get("trusted")) for c in r["log"]], program=r["code"]))
     return r

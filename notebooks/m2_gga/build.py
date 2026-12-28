@@ -38,7 +38,8 @@ print([n['program'] for n in notes if n.get('program')][-1:], flush=True)
 rounds = [n for n in notes if 'proposed' in n]
 good = not e['crashed'] and not s['helper_dead'] and rounds and sum(n['proposed'] for n in rounds) >= 5 and any(sum(n['kept'].values()) for n in rounds) \
     and any(n.get('with_ends') for n in notes)       # programs that know what ends a run: missing in the first run
-good = good and s['player']['used'] >= 10                     # Qwen-4 names the player, and its answers are used
+print('switches', s['switches'], flush=True)
+good = good and (not s['switches']['player'] or s['player']['used'] >= 10)                     # Qwen-4 names the player, and its answers are used
 print('player questions', s.get('player'), flush=True)
 if not good:
     print(open('/kaggle/working/server.log').read()[-2000:]); server.kill()
