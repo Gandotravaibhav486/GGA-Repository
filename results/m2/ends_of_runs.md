@@ -42,7 +42,7 @@ A first version that only compared pictures took out most true ends of Coil Snak
 **In the running games** with a stand-in for Qwen-4 that reads the real battery and sometimes wrongly says that a run is over: Blarglike's 3 true ends were kept, the false ones in
 play taken out, no errors.
 
-## What is not known
+## What was not known before run 4 ([what came of it](four_games_run4.md))
 
 - Whether Qwen-4 names and reads such things rightly, and what it writes with them. No model was used here.
 - The thresholds of the safety check are unchanged. But the check asks for foresight only when 2 or more ends are known, so with false ends gone a program may pass it in games with few real ends.
