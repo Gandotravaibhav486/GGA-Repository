@@ -1,9 +1,10 @@
-"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun NAME]
+"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun NAME | --explore NAME GAME REPEAT]
 
 Three agents on the same games and seeds, 10 minutes each, one game at a time, internet off:
   base        the host project's baseline: Qwen-4 picks moves from the screen
   live        the host project's live agent: baseline plus a planner in one simulator written by Qwen-4
   parliament  the same, with the movement of the simulator made of weighted PoE-World rules (gga_agent/)
+--explore instead plays one game of parliament twice on the same seed, without and with the exploring phase (gga_agent/explore.py).
 The host project's code is packed into the notebook, which stays private and is not committed here."""
 import base64
 import io
@@ -16,7 +17,8 @@ HOST, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 REPO = Path(__file__).resolve().parents[2]
 RERUN = "--rerun" in sys.argv
 FIRST = "gga-parliament-m2-four-games"
-NAME = sys.argv[sys.argv.index("--rerun") + 1] if RERUN else FIRST
+EXPLORE = sys.argv[sys.argv.index("--explore") + 1:][:3] if "--explore" in sys.argv else None
+NAME = EXPLORE[0] if EXPLORE else sys.argv[sys.argv.index("--rerun") + 1] if RERUN else FIRST
 sys.path[:0] = [str(HOST)]
 from bench.make_kaggle import MODELS, SETUP
 
@@ -60,6 +62,24 @@ subprocess.run('rm -rf /kaggle/working/runs/*/.gga_root /kaggle/working/first/.g
 assert code == 0
 '''
 
+PAIR = '''import json
+codes = []
+for arm, on in (('without', '0'), ('with', '1')):              # the switch is read when the agent is loaded: a process each
+    codes.append(subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', arm + '=gga_agent/agent.py', '--games', GAME, '--only', REPEAT, '--minutes', MINUTES,
+                                 '--out', '/kaggle/working/runs/' + arm], cwd=W, env=dict(os.environ, PARLIAMENT_EXPLORE=on, PYTHONPATH=os.environ['GGA_OFFICIAL'])).returncode)
+    e = json.loads(next(Path('/kaggle/working/runs/' + arm).glob('*/*/r*/episode.json')).read_text())
+    s = e['agent_stats']
+    print(arm, e['score'], e['raw'], e['speed'], e['warnings'], 'planner', s.get('planner'), flush=True)
+    print('switches', s['switches'], 'explore', s.get('explore'), 'player', s.get('player'), flush=True)
+    for n in s.get('parliament', []):
+        print({k: v for k, v in n.items() if k != 'program'}, flush=True)
+    if s['helper_dead'] or s['switches']['explore'] != (on == '1'):
+        server.kill(); raise SystemExit('the helper died or the switch is wrong: stopped')
+server.terminate()
+subprocess.run('rm -rf /kaggle/working/runs/*/.gga_root /kaggle/working/project', shell=True)
+assert not any(codes)
+'''
+
 m, buf = MODELS["qwen4"], io.BytesIO()
 with tarfile.open(fileobj=buf, mode="w:gz") as tar:
     for root, names in ((HOST, ("bench", "agents", "perception", "sim")), (REPO, ("gga_agent",))):
@@ -68,7 +88,7 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 if p.is_file() and "__pycache__" not in p.parts:
                     tar.add(p, p.relative_to(root))
     tar.add(REPO / "experiments/gga_report.py", "gga_report.py")
-cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"RERUN = {RERUN}\n" + RUN]
+cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"GAME, REPEAT, MINUTES = {EXPLORE[1]!r}, {EXPLORE[2]!r}, '10'\n" + PAIR if EXPLORE else f"RERUN = {RERUN}\n" + RUN]
 [compile(c, "cell", "exec") for c in cells]
 OUT.mkdir(parents=True, exist_ok=True)
 (OUT / f"{NAME}.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
