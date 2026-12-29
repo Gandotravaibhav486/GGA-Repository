@@ -78,11 +78,19 @@ class Squares:
         if abs(step[0] - step[1]) < .12 * max(step):
             step = [sum(step) / 2] * 2                             # square ones, most likely
         im = cv2.imdecode(np.frombuffer(jpeg, np.uint8), 1)
-        tried = []
-        for f in np.arange(.94, 1.0601, .005):
-            self.step = [s * f for s in step]
-            tried.append((len(set(self._name(self._cut(im)[1], keep=False))), abs(f - 1), self.step))
-        self.different, _, self.step = min(tried)
+        near = max(.06, 3 * self.width / SIDE / min(step))         # the step was measured in a smaller picture: off by up to 3 of its pixels
+
+        def looks(f, ax=0.0, ay=0.0):
+            """Different looks per square, so that larger squares, of which there are fewer, are not favoured."""
+            self.step, self.anchor = [s * f for s in step], (at[0] + ax * step[0], at[1] + ay * step[1])
+            v = self._cut(im)[1]
+            return len(set(self._name(v, keep=False))) / len(v), abs(f - 1), abs(ax) + abs(ay), f, ax, ay
+        best = min(looks(f) for f in np.arange(1 - near, 1 + near + .001, .01))
+        for _ in range(2):                                         # then where they begin, and the size once more
+            best = min([best] + [looks(best[3], ax, ay) for ax in (-.1, -.05, 0, .05, .1) for ay in (-.1, -.05, 0, .05, .1)])
+            best = min([best] + [looks(best[3] + d, *best[4:]) for d in np.arange(-.0075, .0076, .0025)])
+        looks(*best[3:])
+        self.different = len(set(self._name(self._cut(im)[1], keep=False)))
         self.good = self.different <= self.MOST
 
     def cell(self, x, y):

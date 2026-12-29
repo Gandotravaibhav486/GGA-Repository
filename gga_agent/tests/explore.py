@@ -125,5 +125,28 @@ assert abs(x - right[0]) < 8 and abs(y - right[1]) < 8, (x, y)
 c.learn(im, *wrong)
 x, y, *_ = c.find(im)
 assert abs(x - wrong[0]) < 8 and abs(y - wrong[1]) < 8, (x, y)
+e = Explorer(list(WAY), [800, 560])
+for f, score in [(f, 3 if f >= 144 else 1) for f in range(0, 160, 12)]:            # food at 40, the exit at 130, which pays
+    e.pending += [(k, n, None) for k, n in (("food", 40), ("exit", 130)) if f - 12 < n <= f]
+    e._points((f, score, True), f)
+e._points((200, 3, True), 200)
+assert e.later == {"food": 1} and e.found["food"]["nothing"] == 1 and e.found["exit"]["score"] == 1, (e.later, e.found)
+e.pending = [("pot", 210, None)]
+e._points((240, 3, True), 240)
+e.died()
+e._points((300, 5, True), 300)
+assert e.later["pot"] == 0
+frames = [dict(f=f, o=[], me=None, keys=[], score={0: 1, 60: 1, 132: 1, 150: 3, 200: 3}.get(f), dead=False, **({"touched": "food"} if f == 40 else {})) for f in range(260)]
+assert aims.goals(frames, [{} for _ in frames])[2] == {"food": {"later": 1}}
+frames[100]["dead"] = True
+assert aims.goals(frames, [{} for _ in frames])[2] == {"food": {"nothing": 1}}
+print("what pays later in the same run is not held worthless, and not across the end of a run")
+
+for size in (37.0, 40.0, 43.0):                              # measured up to 3 px of the small picture off
+    q = spot.Squares([size, size], (5.5 * N + 2, 6.5 * N - 2), g.pics[0], COLS * N)
+    assert q.good and abs(q.step[0] - N) < .4, (size, q.step)
+print("the squares are found from a step measured roughly")
+
+c, im = Colours(), cv2.imdecode(np.frombuffer(g.pics[0], np.uint8), 1)
 print("the proof outweighs three answers of the model, not four")
 print("ok")

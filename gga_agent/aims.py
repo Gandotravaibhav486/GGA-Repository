@@ -145,6 +145,12 @@ def goals(frames, at, sought=None):
     for i, f in enumerate(frames):
         if f.get("touched") and (what := after(i, 14)):            # noted when it was over
             sought[f["f"]] = f["touched"], what
+    for i, f in enumerate(frames):                                 # points that came later in the same run may be its doing too: no proof for it, but none against it
+        if f.get("touched") and sought.get(f["f"], ("", ""))[1] == "nothing":
+            end = next((j for j in range(i, len(frames)) if frames[j].get("dead")), len(frames))
+            here = [s for j, s in known if i + SOON < j < end]
+            if here and score(i + SOON) is not None and max(here) > score(i + SOON):
+                sought[f["f"]] = f["touched"], "later"
     seen, usual, before = defaultdict(Counter), Counter(), set()
     for i, f in enumerate(frames):
         if f.get("dead") or f["me"] not in at[i]:
@@ -165,7 +171,7 @@ def goals(frames, at, sought=None):
     rate = usual["score"] / max(1, usual["score"] + usual["nothing"] + usual["end"])
     out = []
     for kind, s in seen.items():
-        n, k = sum(s.values()), s["score"]
+        n, k = sum(s.values()) - s["later"], s["score"]
         luck = sum(math.comb(n, j) * rate ** j * (1 - rate) ** (n - j) for j in range(k, n + 1))
         if k >= TOUCHES and k > s["end"] and k >= max(MOST, LIFT * rate) * n and luck < CHANCE:
             out.append(kind)
