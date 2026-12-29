@@ -1,10 +1,10 @@
-"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun NAME | --explore NAME GAME REPEAT]
+"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun NAME | --explore NAME GAME,... REPEAT,...]
 
 Three agents on the same games and seeds, 10 minutes each, one game at a time, internet off:
   base        the host project's baseline: Qwen-4 picks moves from the screen
   live        the host project's live agent: baseline plus a planner in one simulator written by Qwen-4
   parliament  the same, with the movement of the simulator made of weighted PoE-World rules (gga_agent/)
---explore instead plays one game of parliament twice on the same seed, without and with the exploring phase (gga_agent/explore.py).
+--explore instead plays games of parliament twice on the same seeds, without and with the exploring phase (gga_agent/explore.py).
 The host project's code is packed into the notebook, which stays private and is not committed here."""
 import base64
 import io
@@ -63,18 +63,22 @@ assert code == 0
 '''
 
 PAIR = '''import json
-codes = []
-for arm, on in (('without', '0'), ('with', '1')):              # the switch is read when the agent is loaded: a process each
-    codes.append(subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', arm + '=gga_agent/agent.py', '--games', GAME, '--only', REPEAT, '--minutes', MINUTES,
-                                 '--out', '/kaggle/working/runs/' + arm], cwd=W, env=dict(os.environ, PARLIAMENT_EXPLORE=on, PYTHONPATH=os.environ['GGA_OFFICIAL'])).returncode)
-    e = json.loads(next(Path('/kaggle/working/runs/' + arm).glob('*/*/r*/episode.json')).read_text())
-    s = e['agent_stats']
-    print(arm, e['score'], e['raw'], e['speed'], e['warnings'], 'planner', s.get('planner'), flush=True)
-    print('switches', s['switches'], 'explore', s.get('explore'), 'player', s.get('player'), flush=True)
-    for n in s.get('parliament', []):
-        print({k: v for k, v in n.items() if k != 'program'}, flush=True)
-    if s['helper_dead'] or s['switches']['explore'] != (on == '1'):
-        server.kill(); raise SystemExit('the helper died or the switch is wrong: stopped')
+codes, table = [], []
+todo = [(g, r) for r in REPEATS.split(',') for g in GAMES.split(',')]
+for i, (g, r) in enumerate(todo):
+    for arm, on in (('without', '0'), ('with', '1'))[::1 if i % 2 == 0 else -1]:       # the switch is read when the agent is loaded: a process each; who goes first alternates
+        if (time.time() - T0) / 60 > 225:
+            print('time is up before', g, r, arm, flush=True); continue
+        codes.append(subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', arm + '=gga_agent/agent.py', '--games', g, '--only', r, '--minutes', MINUTES,
+                                     '--out', '/kaggle/working/runs/' + arm], cwd=W, env=dict(os.environ, PARLIAMENT_EXPLORE=on, PYTHONPATH=os.environ['GGA_OFFICIAL'])).returncode)
+        e = json.loads(Path(f'/kaggle/working/runs/{arm}/{arm}/{g}/r{r}/episode.json').read_text())
+        s = e.get('agent_stats') or {}
+        table.append((g, r, arm, e['score'], e['raw'], s.get('planner'), e['warnings']))
+        print('RESULT', *table[-1], round((time.time() - T0) / 60), 'min', flush=True)
+        print('explore', s.get('explore'), 'log', s.get('log'), flush=True)
+        if s and (s['helper_dead'] or s['switches']['explore'] != (on == '1')) and len(table) < 3:
+            server.kill(); raise SystemExit('the helper died or the switch is wrong: stopped')
+print(*table, sep=chr(10))
 server.terminate()
 subprocess.run('rm -rf /kaggle/working/runs/*/.gga_root /kaggle/working/project', shell=True)
 assert not any(codes)
@@ -88,7 +92,7 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 if p.is_file() and "__pycache__" not in p.parts:
                     tar.add(p, p.relative_to(root))
     tar.add(REPO / "experiments/gga_report.py", "gga_report.py")
-cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"GAME, REPEAT, MINUTES = {EXPLORE[1]!r}, {EXPLORE[2]!r}, '10'\n" + PAIR if EXPLORE else f"RERUN = {RERUN}\n" + RUN]
+cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"GAMES, REPEATS, MINUTES = {EXPLORE[1]!r}, {EXPLORE[2]!r}, '10'\n" + PAIR if EXPLORE else f"RERUN = {RERUN}\n" + RUN]
 [compile(c, "cell", "exec") for c in cells]
 OUT.mkdir(parents=True, exist_ok=True)
 (OUT / f"{NAME}.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
