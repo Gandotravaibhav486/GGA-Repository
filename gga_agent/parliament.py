@@ -27,7 +27,7 @@ from sim.planner import controls
 from sim.sandbox import check, run
 
 from gga_agent import ends
-from gga_agent.switches import AHEAD, FAST, MEASURE, RELAX, REST
+from gga_agent.switches import AHEAD, FAST, MEASURE, STEER, RELAX, REST
 
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
 WIDTH, FLOOR, REACH, BIN = 0.75, 0.02, 60, 0.5     # an expert's spread in px/frame, its uniform share, largest speed, grid of speeds
@@ -236,14 +236,17 @@ def measured(frames, at, samples, player):
     where a thing is SPAN frames later is linear in the rest, so that is fitted by least squares; the worst fifth (bumps, mix-ups) is left out each time.
     Friction and keys are chosen by how well the numbers of one half of the film do on the other.
     The player also stops where it was never seen to get past, if it was there often."""
-    rows, walls = [], [(None, None)] * 2
+    rows, walls, slack = [], [(None, None)] * 2, 1.5
     if player:
         way = [at[i][f["me"]] for i, f in enumerate(frames) if not f.get("dead") and f["me"] in at[i]]
+        if STEER and way:                                        # the middle of a thing that turns wobbles, also at a wall
+            slack = max(slack, .08 * float(np.median([max(o[4:6]) for o in way])))
         for a in (0, 1):
             v = sorted(o[a + 2] for o in way)
             if len(v) >= 100 and v[-3] - v[2] > 40:              # the two outermost are not trusted: the tracker slips
                 lo, hi = v[2], v[-3]
-                walls[a] = tuple(e if sum(abs(q - e) <= 1.5 for q in v) >= 10 else None for e in (lo, hi))
+                there = [[q for q in v if abs(q - e) <= (2 * slack if STEER else slack)] for e in (lo, hi)]
+                walls[a] = tuple((float(np.median(q)) if STEER else e) if len(q) >= 10 else None for q, e in zip(there, (lo, hi)))
     for i, k, *_ in samples:
         if i < 4 or i + SPAN >= len(frames) or any(f.get("dead") for f in frames[i - 4:i + SPAN + 1]):
             continue
@@ -263,37 +266,57 @@ def measured(frames, at, samples, player):
     part = np.array([i for i, *_ in rows]) < np.median([i for i, *_ in rows])
     for a, axis in enumerate("xy"):
         speed, go, here = (np.array([r[q][a] for r in rows]) for q in (1, 2, 3))
-        free = ~np.any([np.abs(q - e) <= 1.5 for e in walls[a] if e is not None for q in (here, here + go)] or [np.zeros(len(rows), bool)], axis=0)
+        free = ~np.any([np.abs(q - e) <= slack for e in walls[a] if e is not None for q in (here, here + go)] or [np.zeros(len(rows), bool)], axis=0)
         free = free if min((free & part).sum(), (free & ~part).sum()) >= 20 else np.ones(len(rows), bool)
 
+        went = (np.abs(go) >= V.STILL) | (np.abs(speed) >= V.STILL / SPAN)
+        groups = [went, ~went] if STEER else [np.ones(len(rows), bool)]     # apart: in a thing that mostly stands still the moves would all count as mix-ups
+
         def off(miss, use):
-            return np.sort(miss[use])[:max(1, int(.8 * use.sum()))].mean()
+            return np.mean([np.sort(miss[use & g])[:max(1, int(.8 * (use & g).sum()))].mean() for g in groups if (use & g).sum() >= min(8, use.sum())])
 
         def solve(c, some, use):
             """(numbers, how far off each case is) for a friction and a choice of keys, fitted on the cases `use`."""
-            left = np.array([sum(c ** m for m in range(SPAN - j)) for j in range(SPAN)])          # how far a push in frame j has carried by the end
-            X = np.array([[left.sum()] + [sum(left[j] for j in range(SPAN) if n in h[j]) for n in some] for h in down])
-            y, fit_on = go - speed * sum(c ** (m + 1) for m in range(SPAN)), use
+            if isinstance(c, tuple):                             # (friction,): a held key sets the speed at once, friction only counts while none is held
+                on = np.array([[[1.0] + [float(n in q) for n in some] for q in h] for h in down])          # case, frame, number
+                keep = np.where(on[:, :, 1:].any(2), 0.0, c[0])
+                X, y, now, own = np.zeros((len(down), 1 + len(some))), go.astype(float), 0, speed
+                for j in range(SPAN):
+                    now, own = keep[:, j, None] * now + on[:, j], keep[:, j] * own
+                    X, y = X + now, y - own
+            else:
+                left = np.array([sum(c ** m for m in range(SPAN - j)) for j in range(SPAN)])          # how far a push in frame j has carried by the end
+                X = np.array([[left.sum()] + [sum(left[j] for j in range(SPAN) if n in h[j]) for n in some] for h in down])
+                y = go - speed * sum(c ** (m + 1) for m in range(SPAN))
+            fit_on = use
             for _ in range(3):
                 b = np.linalg.solve(X[fit_on].T @ X[fit_on] + 1e-3 * np.eye(X.shape[1]), X[fit_on].T @ y[fit_on])
                 miss = np.abs(y - X @ b)
-                fit_on = use & (miss <= np.quantile(miss[use], .8))
+                fit_on = np.any([use & g & (miss <= np.quantile(miss[use & g], .8)) for g in groups if (use & g).any()], axis=0)
             return b, miss
 
         def tested(c, some):                                     # numbers must hold on the half of the film they were not fitted on
             return (off(solve(c, some, free & part)[1], free & ~part) + off(solve(c, some, free & ~part)[1], free & part)) / 2
         best = min((tested(c, some) + .05 * len(some), c, tuple(some)) for some in ([], names) for c in FRICTION)
-        for n in names:                                          # a key that does nothing, or only comes with another one, is left out
-            some = tuple(q for q in best[2] if q != n)
-            if len(some) < len(best[2]):
-                best = min(best, (tested(best[1], some) + .05 * len(some), best[1], some))
+        steer = min(((tested((c,), names) + .05 * len(names), (c,), tuple(names)) for c in FRICTION if c), default=None) if STEER and names else None
+        def fewer(best):                                         # a key that does nothing, or only comes with another one, is left out
+            for n in names:
+                some = tuple(q for q in best[2] if q != n)
+                if len(some) < len(best[2]):
+                    best = min(best, (tested(best[1], some) + .05 * len(some), best[1], some))
+            return best
+        best = fewer(best)
+        if steer:
+            best = min(best, fewer(steer), key=lambda b: b[0])
         plain = min((off(np.abs(go - c * SPAN * speed), free), c) for c in (0, 1))
         if best[0] > .9 * plain[0]:
             said = f"{plain[1]} * o.v{axis}"
         else:
             _, c, some = best
             b = solve(c, some, free)[0]
-            said = f"{c} * o.v{axis} + {b[0] if abs(b[0]) >= .02 else 0:.3f}" + "".join(f" + ({v:.2f} if {'mouse and mouse[2]' if n == 'button' else f'{n!r} in keys'} else 0.0)" for n, v in zip(some, b[1:]))
+            name = {n: "mouse and mouse[2]" if n == "button" else f"{n!r} in keys" for n in some}
+            keeps = c if not isinstance(c, tuple) else f"(0.0 if {' or '.join(f'({name[n]})' for n in some)} else {c[0]})" if some else c[0]
+            said = f"{keeps} * o.v{axis} + {b[0] if abs(b[0]) >= .02 else 0:.3f}" + "".join(f" + ({v:.2f} if {name[n]} else 0.0)" for n, v in zip(some, b[1:]))
             if c:                                                # not faster than it was ever seen
                 top = 1.1 * max(np.abs(speed).max(), np.abs(go).max() / SPAN)
                 said = f"max(-{top:.1f}, min({top:.1f}, {said}))"

@@ -17,9 +17,14 @@ from bench.label_test import ASK, MISSING, group, number, parse
 from perception.guided import CLEAR, LIKE, Guided
 from perception.watch import Watch
 
+from .colours import Colours
+from .switches import COLOUR
+
 FIRST, QUICK, SLOW = 40, 80, 480           # frames: first question, between quick ones, between reasoned ones (as in the fair test)
 EARLY, RARE = 1200, 3                      # after a minute questions come this many times less often
 SPAN, NEAR = 2.6, 1.5                      # sizes around the last place that are searched; sizes within which picture and box mean the same thing
+PROVED = 20                                # frames in which the colours must have been found before they may say that something is not the player
+PALE = 60                                  # frames without its colours in which something that goes on where the player was still counts as the player
 PROVEN = 4.0                               # proof (z) that a box answers the inputs, as the tracker itself asks for
 OWN, STAY, GAP = 5_000_000, 2.5, 20        # ids for the player; sizes it may move from one look to the next; frames it may be out of sight
 
@@ -31,6 +36,8 @@ class Player(Guided):
         super().__init__(width, height)
         self.follow_look = self.insist = False
         self.own, self.last = OWN, None                          # id; (frame, x, y, size, kind) where it was last seen
+        self.colours, self.agreed = Colours() if COLOUR else None, None      # and the box last known to have the player's colours
+        self.coloured = 0                                        # frame in which they were last found
         self.spot, self.boxed, self.seen_look = None, None, 0    # last place by its picture; the box that stands for it; frames the picture was found
 
     @property
@@ -55,7 +62,44 @@ class Player(Guided):
                 best = low / usual, ((x0 + i + w / 2) * k, (y0 + j + h / 2) * k, w * k, h * k)
         return best and best[1]
 
+    def named(self, q, player, roles, quick=False):
+        super().named(q, player, roles, quick)
+        if self.colours and player in q["ids"]:
+            at = [q["at"][i] for i in q["ids"][player] if i in q["at"]]
+            if len(at) == 1:                                     # several of the same look: which one is meant is not known
+                self.colours.learn(q["im"], *(v / self.k for v in at[0]))
+
     def _player(self):
+        self._by_picture()
+        if not self.colours or not self.colours.sure:
+            return
+        a, k = self.player, self.k
+        at = self.colours.find(self.im)
+        if at is None:
+            if a is None or self.colours.found < PROVED or not self.colours.unlike(self.im, a.x / k, a.y / k):
+                return
+            b = self.last                                        # it may flash or turn pale: its own box stays, and for a while one that goes on where it just was
+            on = b and self.frame - b[0] <= 2 and self.frame - self.coloured <= PALE and math.hypot(a.x - b[1], a.y - b[2]) <= STAY * max(a.w, a.h, b[3])
+            if a.id != self.agreed and not on:
+                self.player = self.boxed = None                  # nobody is better than something else
+            return
+        self.coloured = self.frame
+        x, y, w, h = (v * k for v in at)
+        size = max(w, h)
+        if a is not None and not a.missed and math.hypot(a.x - x, a.y - y) <= .5 * size:
+            self.agreed = a.id
+            return                                               # both mean the same thing; its box or picture says better where it is
+        was = self.last
+        n = self.frame - was[0] if was else 0
+        near = was and 0 < n <= 2 and math.hypot(x - was[1], y - was[2]) <= STAY * size
+        v = ((x - was[1]) / n, (y - was[2]) / n) if near else (0.0, 0.0)
+        boxes = [t for t in self.base.tracks if not t.missed and math.hypot(t.x - x, t.y - y) <= .5 * size and max(t.w, t.h) < 2 * size]
+        self.boxed = min(boxes, key=lambda t: math.hypot(t.x - x, t.y - y), default=None)
+        self.agreed = self.boxed.id if self.boxed else None
+        self.player = replace(self.boxed or self.body or self.base.tracks[0], x=x, y=y, w=w, h=h, vx=v[0], vy=v[1], missed=0)
+        self.spot = x, y, self.frame
+
+    def _by_picture(self):
         super()._player()
         a, b = self.player, self.spot
         if not self.looks or self.body is None:

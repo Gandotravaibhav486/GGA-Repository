@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HOST = Path(sys.argv[1]).resolve()
-NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX", "PARLIAMENT_METER", "PARLIAMENT_REAL_ENDS", "PARLIAMENT_REST", "PARLIAMENT_AHEAD", "PARLIAMENT_MEASURE"
+NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX", "PARLIAMENT_METER", "PARLIAMENT_REAL_ENDS", "PARLIAMENT_REST", "PARLIAMENT_AHEAD", "PARLIAMENT_MEASURE", "PARLIAMENT_COLOUR", "PARLIAMENT_STEER"
 ONE = '''
 import json, sys
 from types import SimpleNamespace
@@ -42,7 +42,17 @@ P.brief.prompt = lambda *a, **k: "\\nGAME: x"
 p = Real(None, dict(width=900, height=200), F, [], b"")
 p.refit()
 k3 = [round((V.simulate(p.program(), F, [6], [900, 200])["ends"][0]["2"][0] - F[6]["o"][1][2]) / 40, 1)]
-print(json.dumps(dict(asks=live.Watch is AskingWatch, still_mouse=seen(film(0), MOUSE), others=seen(film(1), MOUSE) and seen(film(0), KEYS) and seen(film(1), KEYS),
+# a player that goes at full speed at once while a key is held, and else glides to a stop
+x, v, G = 50.0, 0.0, []
+for i in range(300):
+    keys = [["d"], [], ["a"], [], []][i // 12 % 5]
+    G.append(dict(o=[[1, "k1", x, 9.0, 9.0, 9.0, v, 0.0]], me=1, keys=keys, mouse=None))
+    v = 6.0 if "d" in keys else -6.0 if "a" in keys else .8 * v
+    x += v
+q = Real(None, dict(width=900, height=200), G, [], b"")
+steers = any("(0.0 if" in s for s in map(str, q.measured.get("player", [])))
+from gga_agent.player import Player
+print(json.dumps(dict(steers=steers, colours=Player(90, 90).colours is not None, asks=live.Watch is AskingWatch, still_mouse=seen(film(0), MOUSE), others=seen(film(1), MOUSE) and seen(film(0), KEYS) and seen(film(1), KEYS),
                       tune_s=asked[0], waits=asked[1] == ["reply"], noted=P.NOTES[-1]["player_check"], meter=live.Planner is not host_planner, referee=host_mind.Referee is not host_referee,
                       moves=[k3[0] == 1, bool(p.missed), bool(p.measured)], state=a._summary()["switches"])))
 '''
@@ -56,12 +66,13 @@ def run(setting):
     return json.loads(p.stdout.splitlines()[-1])
 
 
-settings = [a + ("0",) * 5 for a in itertools.product("01", repeat=3)] + [("1", "1", "0") + b + ("0",) * 3 for b in itertools.product("01", repeat=2)] + \
-    [("1", "1", "0", "1", "1") + b for b in itertools.product("01", repeat=3)] + [(None,) * 8]
+settings = [a + ("0",) * 7 for a in itertools.product("01", repeat=3)] + [("1", "1", "0") + b + ("0",) * 5 for b in itertools.product("01", repeat=2)] + \
+    [("1", "1", "0", "1", "1") + b + ("0",) * 2 for b in itertools.product("01", repeat=3)] + [("1", "1", "0") + ("1",) * 5 + b for b in itertools.product("01", repeat=2)] + [(None,) * 10]
+KEYS = "player", "fast", "relax", "meter", "real_ends", "rest", "ahead", "measure", "colour", "steer"
 with ThreadPoolExecutor(4) as ex:
     for s, got in zip(settings, ex.map(run, settings)):
-        player, fast, relax, meter, real, rest, ahead, measure = (True, True, False) + (True,) * 5 if s[0] is None else (v == "1" for v in s)      # unset: everything but the relaxed check
-        want = dict(asks=player, still_mouse=not relax, others=True, tune_s=8 if fast else 20, waits=not fast, noted=not relax, meter=meter, referee=meter or real,
-                    moves=[rest, ahead, measure], state=dict(player=player, fast=fast, relax=relax, meter=meter, real_ends=real, rest=rest, ahead=ahead, measure=measure))
+        on = {k: k != "relax" if v is None else v == "1" for k, v in zip(KEYS, s)}       # unset: everything but the relaxed check
+        want = dict(asks=on["player"], still_mouse=not on["relax"], others=True, tune_s=8 if on["fast"] else 20, waits=not on["fast"], noted=not on["relax"], meter=on["meter"],
+                    referee=on["meter"] or on["real_ends"], moves=[on["rest"], on["ahead"], on["measure"]], colours=on["colour"], steers=on["measure"] and on["steer"], state=on)
         assert got == want, (s, got, want)
-        print("player, fast, relax, meter, real ends, rest, ahead, measure =", s, "ok")
+        print(*(k for k in KEYS if on[k]), "ok")

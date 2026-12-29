@@ -9,4 +9,6 @@ REAL = os.environ.get("PARLIAMENT_REAL_ENDS", "1") != "0"     # ends of runs tha
 REST = os.environ.get("PARLIAMENT_REST", "1") != "0"          # kinds of things without rules keep their speed or stand still, whichever was right before; else all stand still
 AHEAD = os.environ.get("PARLIAMENT_AHEAD", "1") != "0"        # rules are chosen by where things are a second later, not by the next frame alone
 MEASURE = os.environ.get("PARLIAMENT_MEASURE", "1") != "0"    # one more rule per kind and direction, its numbers (friction, drift, what each key does) measured on the film
-STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE)
+COLOUR = os.environ.get("PARLIAMENT_COLOUR", "1") != "0"      # the named player is also looked for by the colours that set it apart: gga_agent/colours.py
+STEER = os.environ.get("PARLIAMENT_STEER", "1") != "0"        # a measured rule may say that a held key sets the speed at once, instead of adding to it
+STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE, colour=COLOUR, steer=STEER)
