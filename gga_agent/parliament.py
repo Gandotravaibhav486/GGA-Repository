@@ -21,13 +21,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from scipy.optimize import minimize
-from sim import brief, validator as V, writer
+from sim import brief, events, join as join_module, validator as V, writer
 from sim.join import join
 from sim.planner import controls
 from sim.sandbox import check, run
 
-from gga_agent import ends
-from gga_agent.switches import AHEAD, FAST, MEASURE, STEER, RELAX, REST
+from gga_agent import aims, ends
+from gga_agent.switches import AHEAD, FAST, GOALS, MEASURE, STEER, RELAX, REST, TAPS
 
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
 WIDTH, FLOOR, REACH, BIN = 0.75, 0.02, 60, 0.5     # an expert's spread in px/frame, its uniform share, largest speed, grid of speeds
@@ -128,15 +128,17 @@ def step(state, keys, mouse):
             if vy is not None:
                 ys.append((vy, w))
         moves.append((o, vote(xs), vote(ys)))
-    for o, vx, vy in moves:
+%(tap)s    for o, vx, vy in moves:
         o.vx, o.vy = 0.0 if vx is None else vx, 0.0 if vy is None else vy
         o.x += o.vx
         o.y += o.vy
-    return state
+%(reach)s    return state
 
 def reward(prev, new):
-    return 0.0
-''' % dict(uniform=UNIFORM, peak=(1 - FLOOR) / Z, width=WIDTH, others=", ((rule_keep, 1.0),)" if REST else "")
+    return %(gain)s
+''' % dict(uniform=UNIFORM, peak=(1 - FLOOR) / Z, width=WIDTH, others=", ((rule_keep, 1.0),)" if REST else "",
+           tap="    moves = [(o, *taps(state, keys, o, (vx, vy))) if o.id == state.player else (o, vx, vy) for o, vx, vy in moves]\n" if TAPS else "",
+           reach="    reach(state)\n" if GOALS else "", gain="nearer(new) - nearer(prev)" if GOALS else "0.0")
 
 # runs every rule of a group for one frame and hands back what it said, as objects: the sandbox returns positions only
 PROBE = '''
@@ -355,6 +357,8 @@ class Parliament:
         for g in some:                                           # half of them moving, or things at rest would hide the rest
             go, rest = ([a for a in found[g] if (abs(a[2]) + abs(a[3]) > 1) == m] for m in (True, False))
             self.samples[g] = sorted(brief.spread(go, SAMPLES // 2) + brief.spread(rest, SAMPLES // 2))
+        self.tapping, self.taps = False, aims.taps(frames, self.at) if TAPS else None
+        self.goals, self.point, self.touched, self.usual = aims.goals(frames, self.at) if GOALS else ([], 1.0, {}, 0)
         self.measured = {g: measured(frames, self.at, v, g == "player") for g, v in self.samples.items()} if MEASURE else {}
         self.resting = self.at_rest({g: moving[g] / len(v) for g, v in found.items() if g not in self.samples}) if REST else []
 
@@ -423,6 +427,23 @@ class Parliament:
             self.bad[g] = nll.sum(1) - 2 * -math.log(UNIFORM + (1 - FLOOR) / Z)
         if AHEAD and choose and pool:
             self.look_ahead(pool)
+        if self.taps and choose and "player" in self.weights:
+            self.try_taps()
+
+    def try_taps(self):
+        """Taps are used when the player is nearer to where it really is a second later with them, beside the rules there are or beside "stands still" alone; in both halves of the film."""
+        now, mean = {g: self.rules[g] for g in self.weights}, lambda v: float(np.mean(v[0] + v[1]))
+        self.tapping, still = False, ({**now, "player": BUILT_IN[1:]}, {**self.weights, "player": [1.0]})
+        was, best = (self.misses(now, self.weights) or {}).get("player"), None
+        self.tapping = True
+        for rules, weights in ((now, self.weights), still):
+            v = (self.misses(rules, weights) or {}).get("player")
+            if was and v and mean(v) < mean(was) - GAINED and all(not a or np.mean(a) <= np.mean(b) for a, b in zip(v, was) if b) and (best is None or mean(v) < mean(best[0])):
+                best = v, rules, weights
+        self.tapping = best is not None
+        if best:
+            self.rules["player"], self.weights = best[1]["player"], best[2]
+            self.missed["player"] = round(mean(best[0]), 3)
 
     def misses(self, table, weights):
         """Per kind, how far off its things are a second later, in widths: [first half, second half] of the moments; None when the program does not run."""
@@ -533,12 +554,21 @@ class Parliament:
             self.asked[g] += 1
             self.gained[g] = self.gained.get(g, False) or before.get(g, 0) - after.get(g, 0) >= GAIN
         NOTES.append(dict(asked=len(todo), proposed=sum(map(len, new.values())), kept={g: sum(s is not None for _, s in self.rules[g]) for g in self.samples},
-                          surprised_before=before, surprised=after, **(dict(second_ahead=self.missed) if AHEAD else {}), s=round(time.time() - t, 1)))
+                          surprised_before=before, surprised=after, **(dict(second_ahead=self.missed) if AHEAD else {}),
+                          **(dict(taps=self.taps and dict(self.taps, BLOCKED=len(self.taps["BLOCKED"])), tapping=self.tapping) if TAPS else {}),
+                          **(dict(goals=self.goals, touched=self.touched, points_anyway=self.usual) if GOALS else {}), s=round(time.time() - t, 1)))
         return self.program()
 
     def whole(self, table, weights):
         still = [g for g in self.resting if g not in table]
-        return assemble({**table, **{g: BUILT_IN[1:] for g in still}}, VOTE, "EXPERTS", {**weights, **{g: [1.0] for g in still}})
+        tail = VOTE
+        if TAPS:
+            tail = aims.STEPS + tail
+        if GOALS:
+            tail = aims.SEEK + tail
+        if TAPS or GOALS:
+            tail = aims.constants((self.taps if self.tapping else {}) if TAPS else None, self.goals if GOALS else None, self.point) + tail
+        return assemble({**table, **{g: BUILT_IN[1:] for g in still}}, tail, "EXPERTS", {**weights, **{g: [1.0] for g in still}})
 
     def program(self):
         return self.whole({g: self.rules[g] for g in self.weights}, self.weights)
@@ -576,6 +606,18 @@ def events_prompt(info, frames, *a, **k):
 
 
 brief.prompt, brief.events_prompt = prompt, events_prompt
+host_foresee = events.foresee
+
+
+def foresee(code, *a, **k):
+    """Whether a program foresees ends and points is judged without its goals: a hope is no point."""
+    return host_foresee(re.sub(r"(?m)^PULL = .*$", "PULL = '0'", code), *a, **k)
+
+
+if GOALS:
+    events.foresee = foresee
+    join_module.GLUE = join_module.GLUE.replace("    return float(", "    try:\n        aim = nearer(new) - nearer(prev)\n    except NameError:\n        aim = 0.0\n    return aim + float(")     # not every movement program has goals
+    assert "aim + float(" in join_module.GLUE
 
 
 def write(ask, info, frames, looks, jpeg, **more):

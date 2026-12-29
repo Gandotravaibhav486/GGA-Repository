@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HOST = Path(sys.argv[1]).resolve()
-NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX", "PARLIAMENT_METER", "PARLIAMENT_REAL_ENDS", "PARLIAMENT_REST", "PARLIAMENT_AHEAD", "PARLIAMENT_MEASURE", "PARLIAMENT_COLOUR", "PARLIAMENT_STEER"
+NAMES = "PARLIAMENT_PLAYER", "PARLIAMENT_FAST", "PARLIAMENT_RELAX", "PARLIAMENT_METER", "PARLIAMENT_REAL_ENDS", "PARLIAMENT_REST", "PARLIAMENT_AHEAD", "PARLIAMENT_MEASURE", "PARLIAMENT_COLOUR", "PARLIAMENT_STEER", \
+    "PARLIAMENT_TAPS", "PARLIAMENT_GOALS"
 ONE = '''
 import json, sys
 from types import SimpleNamespace
@@ -52,9 +53,19 @@ for i in range(300):
 q = Real(None, dict(width=900, height=200), G, [], b"")
 steers = any("(0.0 if" in s for s in map(str, q.measured.get("player", [])))
 from gga_agent.player import Player
+# a player that goes a square per press, onto things that score
+x, H, n = 20.0, [], 0
+for i in range(600):
+    H.append(dict(o=[[1, "k1", x, 9.0, 9.0, 9.0, 0.0, 0.0]] + [[5, "k5", 200.0, 9.0, 9.0, 9.0, 0.0, 0.0]] * (abs(x - 200) < 100), me=1, keys=["d"] if i % 12 < 2 else [], mouse=None, score=n))
+    x = 20.0 if x > 230 else x + 20 if i % 12 == 1 else x
+    n += i % 12 == 1 and x == 200
+h = Real(None, dict(width=900, height=200), H, [], b"")
+h.refit()
+code = h.program()
+aims = [h.taps is not None, h.tapping, h.goals == ["k5"], "TAPS" in code, "GOALS" in code]
 print(json.dumps(dict(steers=steers, colours=Player(90, 90).colours is not None, asks=live.Watch is AskingWatch, still_mouse=seen(film(0), MOUSE), others=seen(film(1), MOUSE) and seen(film(0), KEYS) and seen(film(1), KEYS),
                       tune_s=asked[0], waits=asked[1] == ["reply"], noted=P.NOTES[-1]["player_check"], meter=live.Planner is not host_planner, referee=host_mind.Referee is not host_referee,
-                      moves=[k3[0] == 1, bool(p.missed), bool(p.measured)], state=a._summary()["switches"])))
+                      aims=aims, moves=[k3[0] == 1, bool(p.missed), bool(p.measured)], state=a._summary()["switches"])))
 '''
 
 
@@ -66,13 +77,14 @@ def run(setting):
     return json.loads(p.stdout.splitlines()[-1])
 
 
-settings = [a + ("0",) * 7 for a in itertools.product("01", repeat=3)] + [("1", "1", "0") + b + ("0",) * 5 for b in itertools.product("01", repeat=2)] + \
-    [("1", "1", "0", "1", "1") + b + ("0",) * 2 for b in itertools.product("01", repeat=3)] + [("1", "1", "0") + ("1",) * 5 + b for b in itertools.product("01", repeat=2)] + [(None,) * 10]
-KEYS = "player", "fast", "relax", "meter", "real_ends", "rest", "ahead", "measure", "colour", "steer"
+settings = [a + ("0",) * 9 for a in itertools.product("01", repeat=3)] + [("1", "1", "0") + b + ("0",) * 7 for b in itertools.product("01", repeat=2)] + \
+    [("1", "1", "0", "1", "1") + b + ("0",) * 4 for b in itertools.product("01", repeat=3)] + [("1", "1", "0") + ("1",) * 5 + b + ("0",) * 2 for b in itertools.product("01", repeat=2)] + \
+    [("1", "1", "0") + ("1",) * 7 + b for b in itertools.product("01", repeat=2)] + [(None,) * 12]
+KEYS = "player", "fast", "relax", "meter", "real_ends", "rest", "ahead", "measure", "colour", "steer", "taps", "goals"
 with ThreadPoolExecutor(4) as ex:
     for s, got in zip(settings, ex.map(run, settings)):
-        on = {k: k != "relax" if v is None else v == "1" for k, v in zip(KEYS, s)}       # unset: everything but the relaxed check
+        on = {k: k not in ("relax", "goals") if v is None else v == "1" for k, v in zip(KEYS, s)}       # unset: everything but the relaxed check and the goals
         want = dict(asks=on["player"], still_mouse=not on["relax"], others=True, tune_s=8 if on["fast"] else 20, waits=not on["fast"], noted=not on["relax"], meter=on["meter"],
-                    referee=on["meter"] or on["real_ends"], moves=[on["rest"], on["ahead"], on["measure"]], colours=on["colour"], steers=on["measure"] and on["steer"], state=on)
+                    referee=on["meter"] or on["real_ends"], moves=[on["rest"], on["ahead"], on["measure"]], colours=on["colour"], steers=on["measure"] and on["steer"], aims=[on["taps"]] * 2 + [on["goals"], on["taps"], on["goals"]], state=on)
         assert got == want, (s, got, want)
         print(*(k for k in KEYS if on[k]), "ok")
