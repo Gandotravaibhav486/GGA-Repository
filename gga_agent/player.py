@@ -69,6 +69,14 @@ class Player(Guided):
             if len(at) == 1:                                     # several of the same look: which one is meant is not known
                 self.colours.learn(q["im"], *(v / self.k for v in at[0]))
 
+    def proved(self, seen):
+        """The player as gga_agent/explore.py found it by what answers the keys: [(JPEG, (x, y, w, h))]. Stronger than an answer of the vision model."""
+        for jpeg, (x, y, w, h) in seen:
+            im = cv2.resize(cv2.imdecode(np.frombuffer(jpeg, np.uint8), 1), self.im.shape[1::-1], interpolation=cv2.INTER_AREA)
+            self._remember(im, x, y, w, h, None)
+            if self.colours:
+                self.colours.learn(im, *(v / self.k for v in (x, y, w, h)), proof=True)
+
     def _player(self):
         self._by_picture()
         if not self.colours or not self.colours.sure:
@@ -166,7 +174,9 @@ class AskingWatch(Watch):
                 kind, q, said = self.answers.get_nowait()
             except Empty:
                 break
-            if kind == "pointed":
+            if kind == "proof":
+                self.p.proved(said)
+            elif kind == "pointed":
                 self.p.pointed(q, said)
             else:
                 self.p.named(q, *said, quick=kind == "quick")

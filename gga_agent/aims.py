@@ -122,8 +122,10 @@ def touching(a, b, pad=2):
     return abs(a[2] - b[2]) < (a[4] + b[4]) / 2 + pad and abs(a[3] - b[3]) < (a[5] + b[5]) / 2 + pad
 
 
-def goals(frames, at):
-    """(kinds worth reaching, usual rise of the score, {kind: how its touches ended}, share of moments followed by points anyway)."""
+def goals(frames, at, sought=None):
+    """(kinds worth reaching, usual rise of the score, {kind: how its touches ended}, share of moments followed by points anyway).
+    sought: {frame: (kind, what came)}, kept from film to film. When the agent touched things on purpose (gga_agent/explore.py), only that counts: nothing else was
+    being done then, while in play points may come of something else, such as shooting what comes near."""
     known = [(i, f["score"]) for i, f in enumerate(frames) if f.get("score") is not None]
     index = [i for i, _ in known]
 
@@ -131,14 +133,18 @@ def goals(frames, at):
         k = bisect(index, i) - 1
         return known[k][1] if k >= 0 else None
 
-    def after(i):
+    def after(i, back=2):
         """"end", "score" or "nothing": what the next moments brought; None where the film does not say."""
         if i + SOON >= len(frames):
             return None
         if any(f.get("dead") for f in frames[i:i + SOON + 1]):
             return "end"
-        a, b = score(max(0, i - 2)), score(i + SOON)
+        a, b = score(max(0, i - back)), score(i + SOON)
         return None if a is None or b is None else "score" if b > a else "nothing"
+    sought = {} if sought is None else sought
+    for i, f in enumerate(frames):
+        if f.get("touched") and (what := after(i, 14)):            # noted when it was over
+            sought[f["f"]] = f["touched"], what
     seen, usual, before = defaultdict(Counter), Counter(), set()
     for i, f in enumerate(frames):
         if f.get("dead") or f["me"] not in at[i]:
@@ -152,6 +158,10 @@ def goals(frames, at):
             for kind in now - before:
                 seen[kind][what] += 1
         before = now
+    if sought:
+        seen = defaultdict(Counter)
+        for kind, what in sought.values():
+            seen[kind][what] += 1
     rate = usual["score"] / max(1, usual["score"] + usual["nothing"] + usual["end"])
     out = []
     for kind, s in seen.items():

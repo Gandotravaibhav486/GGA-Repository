@@ -7,7 +7,7 @@ Used only when the player stands out this way in at least VOTES of the frames in
 import cv2
 import numpy as np
 
-VOTES, KEPT, SAME = 2, 6, .5        # answers that must agree; answers remembered; overlap of colours that counts as agreeing
+VOTES, STRONG, KEPT, SAME = 2, 4, 6, .5        # answers that must agree; answers remembered; overlap of colours that counts as agreeing
 LEAST, MOST, NEXT = .45, 2.2, .7    # weight found, as a share of what the player had when named; the next best place must have less than this share of it
 
 
@@ -19,6 +19,7 @@ def codes(im):
 class Colours:
     def __init__(self):
         self.votes = []             # (box histogram, frame histogram, (w, h)) per answer, newest last
+        self.proofs = []            # the same, from what answers the keys: believed until STRONG later answers agree on something else
         self.table = None           # weight of each colour, when sure
         self.size, self.full, self.found = None, 0, 0       # found: frames in which the player was seen by these colours
 
@@ -32,7 +33,8 @@ class Colours:
         a, b = inside / max(inside.sum(), 1), outside / max(outside.sum(), 1)
         return np.clip(2 * a / (a + 8 * b + 1e-4) - 1, 0, 1).astype(np.float32)
 
-    def learn(self, im, x, y, w, h):
+    def learn(self, im, x, y, w, h, proof=False):
+        """proof: the place is known from what answers the keys, not from an answer of the model."""
         H, W = im.shape[:2]
         x0, y0, x1, y1 = max(0, round(x - w / 2)), max(0, round(y - h / 2)), min(W, round(x + w / 2)), min(H, round(y + h / 2))
         if min(x1 - x0, y1 - y0) < 5 or max(x1 - x0, y1 - y0) > .2 * max(H, W):
@@ -44,7 +46,11 @@ class Colours:
         there = self._best(table[c], size)
         full = float(table[c[y0:y1, x0:x1]].sum())
         good = full >= 12 and np.hypot(there[0] - x, there[1] - y) <= .6 * max(size) and there[3] < NEXT * there[2]
-        self.votes = (self.votes + [(inside, outside, size, table, good)])[-KEPT:]
+        vote = inside, outside, size, table, good
+        if proof:
+            self.proofs = [*self.proofs, vote] if good else self.proofs
+        else:
+            self.votes = (self.votes + [vote])[-KEPT:]
         self._count()
 
     def _count(self):
@@ -54,7 +60,12 @@ class Colours:
             if v[4]:
                 like = [u for u in self.votes if u[4] and self._alike(u, v)]
                 best = like if len(like) > len(best) else best
-        if len(best) < VOTES or 2 * len(best) <= len(self.votes):
+        if self.proofs:
+            if len(best) >= STRONG and not any(self._alike(p, best[0]) for p in self.proofs):
+                self.proofs = []
+            else:
+                best = self.proofs + [u for u in self.votes if u[4] and self._alike(u, self.proofs[-1])]
+        if not self.proofs and (len(best) < VOTES or 2 * len(best) <= len(self.votes)):
             self.table, self.found = None, 0
             return
         inside, outside = sum(v[0] / v[0].sum() for v in best), sum(v[1] / v[1].sum() for v in best)

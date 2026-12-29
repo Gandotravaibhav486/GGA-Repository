@@ -358,7 +358,7 @@ class Parliament:
             go, rest = ([a for a in found[g] if (abs(a[2]) + abs(a[3]) > 1) == m] for m in (True, False))
             self.samples[g] = sorted(brief.spread(go, SAMPLES // 2) + brief.spread(rest, SAMPLES // 2))
         self.tapping, self.taps = False, aims.taps(frames, self.at) if TAPS else None
-        self.goals, self.point, self.touched, self.usual = aims.goals(frames, self.at) if GOALS else ([], 1.0, {}, 0)
+        self.goals, self.point, self.touched, self.usual = aims.goals(frames, self.at, now.setdefault("sought", {})) if GOALS else ([], 1.0, {}, 0)
         self.measured = {g: measured(frames, self.at, v, g == "player") for g, v in self.samples.items()} if MEASURE else {}
         self.resting = self.at_rest({g: moving[g] / len(v) for g, v in found.items() if g not in self.samples}) if REST else []
 
