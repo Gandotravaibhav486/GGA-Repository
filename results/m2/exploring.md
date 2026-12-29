@@ -1,5 +1,7 @@
 # An exploring phase at the start of each game
 
+**Correction, 30 Dec 2026:** the stand-in for Qwen-4 in the local games below had a bug: none of its moves were usable, so the agent's random fallback moves played in both arms. The comparison is therefore exploring against random moves, not against a model's moves. Kaggle runs are not affected.
+
 Local games only: no Kaggle run and no answers from Qwen-4. **Result: built and tested, no gain shown, so it is off by default** (`PARLIAMENT_EXPLORE=1` turns it on).
 
 ## What was built (`gga_agent/explore.py`, `gga_agent/spot.py`)

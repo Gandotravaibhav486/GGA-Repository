@@ -11,7 +11,8 @@ from agents import live                    # noqa: E402
 from gga_agent.player import OWN, AskingWatch   # noqa: E402
 from gga_agent.ends import carry            # noqa: E402
 from gga_agent.explore import Explorer   # noqa: E402
-from gga_agent.switches import EXPLORE, METER, PLAYER, STATE    # noqa: E402
+from gga_agent.badmoves import Memory, jobs    # noqa: E402
+from gga_agent.switches import BADMOVES, EXPLORE, METER, PLAYER, STATE    # noqa: E402
 
 
 class Helper(live.Helper):
@@ -41,12 +42,35 @@ if METER:
     live.Planner = Planner
 
 
+class Told(live.baseline.Agent):
+    """The baseline, which is also told what was found out about the controls in this game."""
+    notes = staticmethod(lambda: "")
+
+    def _think(self, jpeg, info, at, game):
+        try:
+            if (found := self.notes()):
+                info = dict(info, controls=f"{info['controls']}\nFound out in this game: {found}.")
+        except Exception:
+            pass
+        super()._think(jpeg, info, at, game)
+
+
 class Agent(live.Agent):
-    explorer, exploring, ask_at = None, False, 0
+    explorer, exploring, ask_at, moves = None, False, 0, None
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        if BADMOVES:
+            self.base = Told()
 
     def _new_game(self, obs):
         self.explorer, self.exploring, self.ask_at = None, False, 0              # the old one must not mark the new film
+        self.moves = None
         super()._new_game(obs)
+        if BADMOVES:
+            named = lambda text: live.controls("", re.sub(r"(?i)mouse|pointer|click|cursor", "", text))[0]
+            self.moves = Memory(named(obs.info["controls"]), self.size, self.mouse, named=jobs(obs.info["controls"], named))
+            self.base.notes = self.moves.notes
         if EXPLORE:
             self.tests = []                                      # it tries the controls itself
             keys, _ = live.controls("", re.sub(r"(?i)mouse|pointer|click|cursor", "", obs.info["controls"]))       # the host names no keys when there is a mouse too
@@ -54,6 +78,9 @@ class Agent(live.Agent):
 
     def _seen(self, obs):
         e = self.explorer
+        if self.moves:
+            self.moves.read(self.mind.state["last"])
+            self.moves.see([d for d in self.watch.film[-80:] if d["f"] > self.told])
         if e and e.mark and self.watch.film and self.watch.film[-1]["f"] > self.told:
             self.watch.film[-1]["touched"], e.mark = e.mark, None
         r = self.mind.state["last"]
@@ -93,7 +120,29 @@ class Agent(live.Agent):
                 return live.steps([[d, k, None] for d, k in plan]) if plan else live.Action("skip")
         if self.exploring:                                       # what the baseline thought of before is out of date
             self.exploring, self.from_s = False, obs.elapsed_s
-        return super()._baseline(obs, tools, now)
+        action = super()._baseline(obs, tools, now)
+        return self._learned(action, now) if self.moves and "seen_s" in (action.meta or {}) else action
+
+    def _learned(self, action, now):
+        """The model's answer, changed where this game has shown it to be useless or bad."""
+        try:
+            new = self.moves.change(action.tool, action.params)
+        except Exception as exc:
+            self.count["memory_error"], self.oops_memory = self.count.get("memory_error", 0) + 1, repr(exc)[:200]
+            return action
+        if new is None:
+            return action
+        if new[0] == "drop":
+            return live.Action("skip")
+        if new[0] == "go":
+            return live.steps([[new[2], [new[1]], None]])
+        _, old, key = new
+        if action.tool != "sequence":                            # a single tap, or nothing at all
+            return live.steps([[4, [] if key == "none" else [key], None]])
+        parts = [dict(s, keys=[k for q in s.get("keys", []) if (k := key if q == old else q) != "none"]) for s in action.params["steps"]]
+        if old == "none":
+            parts = [dict(parts[0], keys=[key], **({} if parts[0].get("duration_frames") or parts[0].get("duration_ms") else {"duration_ms": 200})), {"keys": [], "duration_ms": 0}]
+        return live.Action("sequence", {"steps": parts}, action.meta)
 
     def _newest(self):
         super()._newest()
@@ -101,4 +150,4 @@ class Agent(live.Agent):
             self.plans.film, self.plans.level = lambda: self.watch.film, lambda: self.mind.state.get("level")
 
     def _summary(self):
-        return dict(super()._summary(), switches=STATE, explore=self.explorer and self.explorer.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))
+        return dict(super()._summary(), switches=STATE, badmoves=self.moves and self.moves.summary(), explore=self.explorer and self.explorer.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))
