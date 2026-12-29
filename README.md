@@ -14,6 +14,7 @@ when the rules change. The target is the Kaggle
 | Qwen4-35B-A3B on Kaggle, internet off | **Works:** loads in 253 s, learned from 60 Pong frames in 395 s |
 | Learning whole demonstrations with Qwen-4 (A1-A3) | In progress |
 | Four public GGA games: baseline, live agent, PoE-World rules (`gga_agent/`) | Baseline 0.146, live agent 0.203, PoE-World 0.153 in the newest run (0.203 the run before): no proven gain. The planner played only in Off Line, in 1 of 8 games ([details](results/m2/four_games_run4.md); [run 3](results/m2/four_games_run3.md); [run 2](results/m2/four_games_run2.md); [run 1, not valid](results/m2/four_games_run1.md); [the fixes](results/m2/player_and_speed.md), [ends of runs](results/m2/ends_of_runs.md), [movement](results/m2/movement.md), [finding the player](results/m2/finding_the_player.md), [key presses](results/m2/key_presses.md), [exploring phase](results/m2/exploring.md), [the same with Qwen-4 in Blarglike](results/m2/exploring_blarglike.md), [held keys](results/m2/held_keys.md)) |
+| Missed-turn rate in Off Line (`experiments/missed_turns.py`) | Metric ready. Another agent, one recording: 39 of 50 turns missed, about 1 in 4 of them because answers were slow. The PoE-World agent is not measured yet ([details](results/m2/missed_turns.md)) |
 | Rule-change additions, GGA games | Not started |
 
 A0 uses models that GPT-4o wrote for the authors. It shows that the game setup and the scoring are right. It does
