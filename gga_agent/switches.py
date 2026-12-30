@@ -14,7 +14,7 @@ STEER = os.environ.get("PARLIAMENT_STEER", "1") != "0"        # a measured rule 
 TAPS = os.environ.get("PARLIAMENT_TAPS", "1") != "0"          # what a single press of a key sets off is measured, for games of steps: gga_agent/aims.py
 GOALS = os.environ.get("PARLIAMENT_GOALS", "0") != "0"        # things whose touch brought points decide between plans that score the same: gga_agent/aims.py. Off: in a game of
                                                               # shooting these were the enemies (results/m2/key_presses.md), and the check that inputs matter then passes on a mistake
-EXPLORE = os.environ.get("PARLIAMENT_EXPLORE", "0") != "0"    # the first seconds of play are spent on trying each key and touching things: gga_agent/explore.py. Off: it costs 8 to
-                                                              # 45 s of play and proved who the player is in few games (results/m2/exploring.md)
+EXPLORE = os.environ.get("PARLIAMENT_EXPLORE", "1") != "0"    # the first seconds of play are spent on trying each key and touching things: gga_agent/explore.py. It costs 8 to
+                                                              # 45 s of play. On since 30 Dec 2026: better in 11 of 14 pairs of games, worse in 1 (results/m2/exploring_qwen4.md)
 BADMOVES = os.environ.get("PARLIAMENT_BADMOVES", "0") != "0"  # moves that went badly are remembered, and the model's answers changed by it: gga_agent/badmoves.py. Off until it is shown to help
 STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE, colour=COLOUR, steer=STEER, taps=TAPS, goals=GOALS, explore=EXPLORE, badmoves=BADMOVES)
