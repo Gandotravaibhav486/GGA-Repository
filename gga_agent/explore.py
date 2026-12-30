@@ -21,7 +21,7 @@ FRESH, SEEN, WAIT_S = 3 * FPS, 24, 4               # age of a reading that still
 MOVED, MANY, BIG, TOUCHES, AGAIN = 4, 14, 4, 2, 4  # px that count as moving; more of a kind are floor or letters; player's sizes; touches per kind, and of one that scored
 SKIP = {"text", "scenery", "platform", "cursor", "projectile", "player"}
 DANGER = {"enemy", "hazard"}
-AGAIN_S, FLAT_S, SHARE, REAL = 20, 90, .25, 30                  # a later turn: how long; after how long without a new best score; the part of the game that all exploring may take; pictures a look must have been in to be a thing, and no half-faded square
+AGAIN_S, FLAT_S, SHARE, REAL, IDLE = 20, 90, .25, 30, .05                  # a later turn: how long; after how long without a new best score; the part of the game that all exploring may take; pictures a look must have been in to be a thing, and no half-faded square; the share of the moves in FLAT_S below which the planner counts as not playing
 PAIRS = (("ArrowLeft", "ArrowRight"), ("ArrowUp", "ArrowDown"), ("a", "d"), ("w", "s"))
 GOOD = {"pickup", "goal", "piece"}
 

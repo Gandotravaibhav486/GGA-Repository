@@ -3,6 +3,7 @@ gga_agent/mind.py and its tracker by gga_agent/player.py."""
 import re
 import sys
 import threading
+from collections import deque
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
@@ -10,7 +11,7 @@ sys.path[:0] = [str(HERE.parents[1])]
 from agents import live                    # noqa: E402
 from gga_agent.player import OWN, AskingWatch   # noqa: E402
 from gga_agent.ends import carry            # noqa: E402
-from gga_agent.explore import FLAT_S, FPS, SHARE, Explorer   # noqa: E402
+from gga_agent.explore import FLAT_S, FPS, IDLE, SHARE, Explorer   # noqa: E402
 from gga_agent.lesson import Lesson       # noqa: E402
 from gga_agent.badmoves import Memory, jobs    # noqa: E402
 from gga_agent.switches import AGAIN, BADMOVES, EXPLORE, LESSON, METER, PLAYER, STATE    # noqa: E402
@@ -69,6 +70,7 @@ class Agent(live.Agent):
         self.explorer, self.exploring, self.ask_at, self.back_at = None, False, 0, 0.0             # the old one must not mark the new film
         self.moves = self.lesson = None
         self.best, self.best_at, self.heard_scores = None, 0.0, []
+        self.drove = deque()                                     # (when, whether the planner had the move) of the last FLAT_S
         super()._new_game(obs)
         if BADMOVES:
             named = lambda text: live.controls("", re.sub(r"(?i)mouse|pointer|click|cursor", "", text))[0]
@@ -92,20 +94,23 @@ class Agent(live.Agent):
         return {f"k{k}": v for k, v in dict(self.watch.p.called).items()} if PLAYER else {}
 
     def _stuck(self, obs):
-        """Whether to explore again: the best score has stood still, no planner is at work or about to be, and there is something left to find. A score nobody can read says nothing."""
+        """Whether to explore again: the best score has stood still, the planner has hardly played, and there is something left to find. A score nobody can read says nothing."""
         r, t, e = self.mind.state["last"], obs.elapsed_s, self.explorer
         if r and r[2] and r[1] is not None and (not self.heard_scores or r[0] > self.heard_scores[-1][0]):
             self.heard_scores = (self.heard_scores + [(r[0], r[1])])[-3:]
             low = min(v for _, v in self.heard_scores)
             if len(self.heard_scores) == 3 and (self.best is None or low > self.best):       # three readings: one may be wrong
                 self.best, self.best_at = low, t
-        if not e.over or self.in_charge == "planner" or self.mind.state["may"]:
+        if not e.over or self.in_charge == "planner" or sum(p for _, p in self.drove) >= IDLE * max(1, len(self.drove)):      # one that may play but does not is no reason to wait
             return False
         length = t + obs.info["remaining_s"]
         return self.best is not None and t - max(self.best_at, self.back_at) >= FLAT_S and e.spent < SHARE * length * FPS and bool(r and r[2]) and e.left()
 
     def _seen(self, obs):
         e = self.explorer
+        self.drove.append((obs.elapsed_s, self.in_charge == "planner"))
+        while self.drove[0][0] < obs.elapsed_s - FLAT_S:
+            self.drove.popleft()
         if self.moves:
             self.moves.read(self.mind.state["last"])
             self.moves.see([d for d in self.watch.film[-80:] if d["f"] > self.told])

@@ -39,3 +39,5 @@ Every pair already plays with the same seed (made from a salt, the game and the 
 | identical in all 10 games | Asteroid Capitalist, Rain Dodge, Brick Wall, Lane Rush, Gem Thruster, Tile Merge, Coil Snake | Blarglike and Cavebots (nothing), Off Line (0.2% of the picture; the squares come in the same places) |
 
 The kit starts every game's clock at 1 January 2026, so Blarglike's "daily" dungeon is always the same. In three of the four public games more seeds therefore measure how much the model's play varies, not other levels. That is why step 2 now takes eight games instead of more seeds.
+
+**30 Dec 2026:** A and B passed their local rules, see [the results](explore_again_local.md). B counts the planner as playing when it had at least 5% of the moves of the last 90 s.

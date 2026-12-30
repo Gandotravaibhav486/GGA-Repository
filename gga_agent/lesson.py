@@ -90,7 +90,10 @@ def found(e, names):
 
 def steady(e):
     """No fading or changing screen: hardly any square looks like nothing seen before."""
-    return not e.squares or bool(e.squares.at) and sum(e.views[n] < REAL for _, n in e.squares.odd()) <= 3
+    if not e.squares:
+        return True
+    odd = e.squares.odd()                                      # none at all while one level fades into another
+    return bool(odd) and sum(e.views[n] < REAL for _, n in odd) <= 3
 
 
 class Lesson:
@@ -108,13 +111,15 @@ class Lesson:
         """Asks in a thread of its own when it is due. The film's last picture must be of play."""
         knows = self.due(e)
         jpeg = pics.get(film[-1]["f"]) if knows and film else None
-        if jpeg is None or not steady(e) and e.asks < 200:       # not for ever: some screens never rest
+        if jpeg is None or (not steady(e) or e.player and not e._me(film)) and e.asks < 200:       # not for ever: some screens never rest, and the player may be out of sight
             e.asks += knows is not False and jpeg is not None
             return False
         self.busy = True
         some = kinds(e, film, roles)
         me = e._me(film)
-        if not some and not me:
+        if me and e.squares:                                   # the tracker's box may take in the floor around it
+            me = [*me[:4], .9 * e.step[0], .9 * e.step[1]]
+        if not some and (e.squares or not me):
             self.busy = False
             return False
         threading.Thread(target=self._ask, args=(e, jpeg, me, some, knows), daemon=True).start()

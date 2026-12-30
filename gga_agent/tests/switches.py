@@ -71,12 +71,14 @@ assert (b.tests == []) == (b.explorer is not None)
 explores = b.explorer is not None
 stuck = SimpleNamespace(over=True, spent=0, left=lambda: True)
 b.explorer, b.in_charge, b.mind = stuck, "baseline", SimpleNamespace(state=dict(may=False, last=None))
-def stood(t, score, may=False):
-    b.mind.state.update(last=(int(20 * t), score, True), may=may)
+from collections import deque
+def stood(t, score, planner=0):
+    b.drove = deque((t - i / 5, i < planner) for i in range(450))
+    b.mind.state.update(last=(int(20 * t), score, True))
     return b._stuck(SimpleNamespace(elapsed_s=t, info=dict(remaining_s=600 - t)))
 assert not any(stood(t, None) for t in range(0, 200, 5))                                         # a score nobody reads says nothing
 assert not any(stood(t, t) for t in range(200, 300)) and not stood(301, 999) and not any(stood(t, 299) for t in range(302, 380))       # it rises; one wrong reading is no best
-assert not stood(395, 5, may=True) and stood(396, 5)                                                # never while a program may play
+assert not stood(395, 5, planner=100) and stood(396, 5, planner=5)                                                # never while a program plays; one that had 1% of the moves is not playing
 b.in_charge = "planner"
 assert not stood(397, 5)
 b.in_charge, stuck.spent = "baseline", 151 * 20

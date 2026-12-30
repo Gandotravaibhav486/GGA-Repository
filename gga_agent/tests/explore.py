@@ -148,6 +148,12 @@ for _ in range(5):
     while L.busy:
         time.sleep(.01)
 assert L.failed == 3 and L.notes() == "plan: take the coins"
+L.failed, odd = 0, e.squares.odd
+e.squares.odd = lambda: []                                    # one level fades into another
+assert L.due(e) and not L.start(e, g.film, g.pics, {}) and not L.busy
+e.asks = 999                                                  # and never rests: still no question about a picture with nothing marked
+assert not L.start(e, g.film, g.pics, {}) and not L.busy
+e.squares.odd, e.asks, L.failed = odd, 0, 3
 print("the model is told once, with the right things marked, and a bad answer changes nothing")
 
 # another turn
