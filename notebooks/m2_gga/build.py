@@ -93,7 +93,7 @@ codes, table = [], []
 todo = [(g, r) for r in REPEATS.split(',') for g in GAMES.split(',')]
 for i, (g, r) in enumerate(todo):
     for arm, on in (('without', '0'), ('with', '1'))[::1 if i % 2 == 0 else -1]:       # the switch is read when the agent is loaded: a process each; who goes first alternates
-        if (time.time() - T0) / 60 > 225:
+        if (time.time() - T0) / 60 > 275:
             print('time is up before', g, r, arm, flush=True); continue
         codes.append(subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', arm + '=gga_agent/agent.py', '--games', g, '--only', r, '--minutes', MINUTES, '--frames',
                                      '--out', '/kaggle/working/runs/' + arm], cwd=W, env=dict(os.environ, PYTHONPATH=os.environ['GGA_OFFICIAL'], **{'PARLIAMENT_' + SWITCH.upper(): on})).returncode)
@@ -111,6 +111,7 @@ subprocess.run('rm -rf /kaggle/working/runs/*/.gga_root /kaggle/working/project'
 assert not any(codes)
 '''
 
+# 75 minutes for the model: on 30 Dec 2026 a slow disk (21 MB/s) needed more than 45. Usual are 4 to 17
 m, buf = MODELS["qwen4"], io.BytesIO()
 with tarfile.open(fileobj=buf, mode="w:gz") as tar:
     for root, names in ((HOST, ("bench", "agents", "perception", "sim")), (REPO, ("gga_agent",))):
@@ -119,7 +120,7 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 if p.is_file() and "__pycache__" not in p.parts:
                     tar.add(p, p.relative_to(root))
     tar.add(REPO / "experiments/gga_report.py", "gga_report.py")
-cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {m['wait']}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"SWITCH, GAMES, REPEATS, MINUTES = {SWITCH!r}, {EXPLORE[1]!r}, {EXPLORE[2]!r}, '10'\n" + PAIR if EXPLORE else f"RERUN = {RERUN}\n" + RUN]
+cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {max(4500, m['wait'])}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"SWITCH, GAMES, REPEATS, MINUTES = {SWITCH!r}, {EXPLORE[1]!r}, {EXPLORE[2]!r}, '10'\n" + PAIR if EXPLORE else f"RERUN = {RERUN}\n" + RUN]
 [compile(c, "cell", "exec") for c in cells]
 OUT.mkdir(parents=True, exist_ok=True)
 (OUT / f"{NAME}.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
