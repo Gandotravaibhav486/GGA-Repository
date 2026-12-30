@@ -103,7 +103,7 @@ settings = [s + ("0",) * (len(NAMES) - len(s)) if s[0] else s for s in [s + ("0"
 KEYS = "player", "fast", "relax", "meter", "real_ends", "rest", "ahead", "measure", "colour", "steer", "taps", "goals", "explore", "badmoves", "lesson", "again"
 with ThreadPoolExecutor(4) as ex:
     for s, got in zip(settings, ex.map(run, settings)):
-        on = {k: k not in ("relax", "goals", "badmoves", "lesson", "again") if v is None else v == "1" for k, v in zip(KEYS, s)}       # unset: everything but the relaxed check, the goals and the memory of bad moves
+        on = {k: k not in ("relax", "goals", "explore", "badmoves", "lesson", "again") if v is None else v == "1" for k, v in zip(KEYS, s)}       # unset: everything but the relaxed check, the goals, the exploring and the memory of bad moves
         want = dict(asks=on["player"], still_mouse=not on["relax"], others=True, tune_s=8 if on["fast"] else 20, waits=not on["fast"], noted=not on["relax"], meter=on["meter"],
                     referee=on["meter"] or on["real_ends"], moves=[on["rest"], on["ahead"], on["measure"]], colours=on["colour"], steers=on["measure"] and on["steer"], aims=[on["taps"]] * 2 + [on["goals"], on["taps"], on["goals"]], teaches=on["lesson"] and on["explore"], explores=on["explore"], remembers=on["badmoves"], state=on)
         assert got == want, (s, got, want)

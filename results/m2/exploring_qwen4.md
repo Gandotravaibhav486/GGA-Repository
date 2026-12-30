@@ -1,4 +1,6 @@
-# Exploring phase with Qwen-4: better in 11 of 14 pairs, now on by default
+# Exploring phase with Qwen-4: better in 11 of 14 pairs on the four public games
+
+**31 Dec 2026: this did not carry over.** No gain on [ten games](exploring_ten.md) or on [held-out games](exploring_heldout.md), so exploring is off by default again.
 
 The four public games in two private Kaggle runs (28 games of 10 minutes, Qwen4-35B-A3B, internet off). Each pair is the same agent on the same game and seed, without and with the exploring phase.
 
