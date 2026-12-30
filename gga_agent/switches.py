@@ -17,4 +17,6 @@ GOALS = os.environ.get("PARLIAMENT_GOALS", "0") != "0"        # things whose tou
 EXPLORE = os.environ.get("PARLIAMENT_EXPLORE", "1") != "0"    # the first seconds of play are spent on trying each key and touching things: gga_agent/explore.py. It costs 8 to
                                                               # 45 s of play. On since 30 Dec 2026: better in 11 of 14 pairs of games, worse in 1 (results/m2/exploring_qwen4.md)
 BADMOVES = os.environ.get("PARLIAMENT_BADMOVES", "0") != "0"  # moves that went badly are remembered, and the model's answers changed by it: gga_agent/badmoves.py. Off until it is shown to help
-STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE, colour=COLOUR, steer=STEER, taps=TAPS, goals=GOALS, explore=EXPLORE, badmoves=BADMOVES)
+LESSON = os.environ.get("PARLIAMENT_LESSON", "0") != "0"      # what the exploring found is shown to the model in one marked picture, and its strategy kept: gga_agent/lesson.py. Off until tested
+AGAIN = os.environ.get("PARLIAMENT_AGAIN", "0") != "0"        # exploring again, for 20 s, when the best score has stood still for 90 s and no planner is at work. Off until tested
+STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE, colour=COLOUR, steer=STEER, taps=TAPS, goals=GOALS, explore=EXPLORE, badmoves=BADMOVES, lesson=LESSON, again=AGAIN)

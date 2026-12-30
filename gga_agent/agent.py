@@ -10,9 +10,10 @@ sys.path[:0] = [str(HERE.parents[1])]
 from agents import live                    # noqa: E402
 from gga_agent.player import OWN, AskingWatch   # noqa: E402
 from gga_agent.ends import carry            # noqa: E402
-from gga_agent.explore import Explorer   # noqa: E402
+from gga_agent.explore import FLAT_S, FPS, SHARE, Explorer   # noqa: E402
+from gga_agent.lesson import Lesson       # noqa: E402
 from gga_agent.badmoves import Memory, jobs    # noqa: E402
-from gga_agent.switches import BADMOVES, EXPLORE, METER, PLAYER, STATE    # noqa: E402
+from gga_agent.switches import AGAIN, BADMOVES, EXPLORE, LESSON, METER, PLAYER, STATE    # noqa: E402
 
 
 class Helper(live.Helper):
@@ -56,25 +57,52 @@ class Told(live.baseline.Agent):
 
 
 class Agent(live.Agent):
-    explorer, exploring, ask_at, moves = None, False, 0, None
+    back_at = 0.0                                             # when the last turn of exploring ended
+    explorer, exploring, ask_at, moves, lesson = None, False, 0, None, None
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        if BADMOVES:
+        if BADMOVES or LESSON:
             self.base = Told()
 
     def _new_game(self, obs):
-        self.explorer, self.exploring, self.ask_at = None, False, 0              # the old one must not mark the new film
-        self.moves = None
+        self.explorer, self.exploring, self.ask_at, self.back_at = None, False, 0, 0.0             # the old one must not mark the new film
+        self.moves = self.lesson = None
+        self.best, self.best_at, self.heard_scores = None, 0.0, []
         super()._new_game(obs)
         if BADMOVES:
             named = lambda text: live.controls("", re.sub(r"(?i)mouse|pointer|click|cursor", "", text))[0]
             self.moves = Memory(named(obs.info["controls"]), self.size, self.mouse, named=jobs(obs.info["controls"], named))
-            self.base.notes = self.moves.notes
         if EXPLORE:
             self.tests = []                                      # it tries the controls itself
             keys, _ = live.controls("", re.sub(r"(?i)mouse|pointer|click|cursor", "", obs.info["controls"]))       # the host names no keys when there is a mouse too
             self.explorer = Explorer(keys, self.size, [a.params["key"] for a in self.ways if a.tool == "press_key" and a.params["key"] != "Space"])
+            self.explorer.keep = LESSON or AGAIN
+            if LESSON:
+                self.lesson = Lesson(obs.info, self._say)
+        if BADMOVES or LESSON:
+            parts = [p for p in (self.moves, self.lesson) if p]
+            self.base.notes = lambda: "; ".join(t for t in (p.notes() for p in parts) if t)
+
+    @staticmethod
+    def _say(jpeg, text, tokens):
+        return live.llm.chat([{"role": "user", "content": [live.llm.image_part(jpeg), {"type": "text", "text": text}]}], tokens)
+
+    def _roles(self):
+        return {f"k{k}": v for k, v in dict(self.watch.p.called).items()} if PLAYER else {}
+
+    def _stuck(self, obs):
+        """Whether to explore again: the best score has stood still, no planner is at work or about to be, and there is something left to find. A score nobody can read says nothing."""
+        r, t, e = self.mind.state["last"], obs.elapsed_s, self.explorer
+        if r and r[2] and r[1] is not None and (not self.heard_scores or r[0] > self.heard_scores[-1][0]):
+            self.heard_scores = (self.heard_scores + [(r[0], r[1])])[-3:]
+            low = min(v for _, v in self.heard_scores)
+            if len(self.heard_scores) == 3 and (self.best is None or low > self.best):       # three readings: one may be wrong
+                self.best, self.best_at = low, t
+        if not e.over or self.in_charge == "planner" or self.mind.state["may"]:
+            return False
+        length = t + obs.info["remaining_s"]
+        return self.best is not None and t - max(self.best_at, self.back_at) >= FLAT_S and e.spent < SHARE * length * FPS and bool(r and r[2]) and e.left()
 
     def _seen(self, obs):
         e = self.explorer
@@ -106,11 +134,15 @@ class Agent(live.Agent):
         if e and e.proof and PLAYER:
             self.watch.answers.put(("proof", None, e.proof))
             e.proof = None
+        if AGAIN and e and self._stuck(obs):
+            e.again()
+        if e and self.lesson and e.over and (r := self.mind.state["last"]) and r[2] and now - r[0] < 2 * FPS and self.watch.film:
+            self.lesson.start(e, self.watch.film[-600:], self.watch.pics, self._roles())
         if e and not e.over:
             r = self.mind.state["last"]
             if self.exploring and r and not r[2]:
                 e.died()
-            plan = e.act(self.watch.film[-600:], self.watch.pics, now, obs.elapsed_s, r, {f"k{k}": v for k, v in dict(self.watch.p.called).items()} if PLAYER else {})
+            plan = e.act(self.watch.film[-600:], self.watch.pics, now, obs.elapsed_s, r, self._roles())
             if e.proof and PLAYER:
                 self.watch.answers.put(("proof", None, e.proof))
                 e.proof = None
@@ -119,7 +151,7 @@ class Agent(live.Agent):
                 self.count["explored"] = self.count.get("explored", 0) + 1
                 return live.steps([[d, k, None] for d, k in plan]) if plan else live.Action("skip")
         if self.exploring:                                       # what the baseline thought of before is out of date
-            self.exploring, self.from_s = False, obs.elapsed_s
+            self.exploring, self.from_s, self.back_at = False, obs.elapsed_s, obs.elapsed_s
         action = super()._baseline(obs, tools, now)
         return self._learned(action, now) if self.moves and "seen_s" in (action.meta or {}) else action
 
@@ -150,4 +182,4 @@ class Agent(live.Agent):
             self.plans.film, self.plans.level = lambda: self.watch.film, lambda: self.mind.state.get("level")
 
     def _summary(self):
-        return dict(super()._summary(), switches=STATE, badmoves=self.moves and self.moves.summary(), explore=self.explorer and self.explorer.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))
+        return dict(super()._summary(), switches=STATE, badmoves=self.moves and self.moves.summary(), explore=self.explorer and self.explorer.summary(), lesson=self.lesson and self.lesson.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))

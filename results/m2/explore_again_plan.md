@@ -25,9 +25,17 @@ A and B are built first. C changes little: only Blarglike uses the whole 45 s, O
 ## How many plays, on which games
 
 1. **Blarglike and Off Line, 4 seeds:** without, A, B. 24 games. By luck alone, 4 of 4 comes up in 6% of cases.
-2. **What passed, on the four public games, 4 seeds:** 32 games, 16 pairs. Pass: better in at least 12 of 16, and the 90% interval of the average gain is above zero. By luck alone, 12 or more of 16 comes up in 4% of cases.
+2. **What passed, on eight games, 2 seeds:** the four public ones and Rain Dodge, Brick Wall, Lane Rush and Tile Merge, whose levels change most with the seed. 32 games, 16 pairs. Pass: better in at least 12 of 16, and the 90% interval of the average gain is above zero. By luck alone, 12 or more of 16 comes up in 4% of cases. (Changed on 30 Dec 2026, before any test, from the four public games on 4 seeds: see below.)
 3. **Held-out games once, at the very end:** the four with movement keys, 4 seeds, same rule as step 2. Nothing is changed after it. Each further use makes them less of a test.
 
 A failed idea is switched off and reported. A changed idea starts again at step 1, on new seeds.
 
-**A limit:** Blarglike showed the same dungeon ("Daily Run 20260101") whenever we looked, so its seeds only vary the model's play, not the map. A gain there could be specific to that map; step 2 and step 3 are what guard against it.
+## What the seed changes
+
+Every pair already plays with the same seed (made from a salt, the game and the repeat, much as the kit's `--salt` does it), and every repeat with another. Played by a fixed bot for 15 s, 30 Dec 2026:
+
+| Same seed twice | Another seed changes the picture | Another seed changes little or nothing |
+|---|---|---|
+| identical in all 10 games | Asteroid Capitalist, Rain Dodge, Brick Wall, Lane Rush, Gem Thruster, Tile Merge, Coil Snake | Blarglike and Cavebots (nothing), Off Line (0.2% of the picture; the squares come in the same places) |
+
+The kit starts every game's clock at 1 January 2026, so Blarglike's "daily" dungeon is always the same. In three of the four public games more seeds therefore measure how much the model's play varies, not other levels. That is why step 2 now takes eight games instead of more seeds.

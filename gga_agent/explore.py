@@ -21,6 +21,7 @@ FRESH, SEEN, WAIT_S = 3 * FPS, 24, 4               # age of a reading that still
 MOVED, MANY, BIG, TOUCHES, AGAIN = 4, 14, 4, 2, 4  # px that count as moving; more of a kind are floor or letters; player's sizes; touches per kind, and of one that scored
 SKIP = {"text", "scenery", "platform", "cursor", "projectile", "player"}
 DANGER = {"enemy", "hazard"}
+AGAIN_S, FLAT_S, SHARE, REAL = 20, 90, .25, 30                  # a later turn: how long; after how long without a new best score; the part of the game that all exploring may take; pictures a look must have been in to be a thing, and no half-faded square
 PAIRS = (("ArrowLeft", "ArrowRight"), ("ArrowUp", "ArrowDown"), ("a", "d"), ("w", "s"))
 GOOD = {"pickup", "goal", "piece"}
 
@@ -38,9 +39,9 @@ def order(keys, never=()):
     return out + [k for k in keys if k not in paired or not pairs] * 2
 
 
-def holds(keys):
+def holds(keys, turn=0):
     """[(key, frames held, frames left alone)]: lengths differ and the order is mixed, so that nothing that goes by itself keeps time with them."""
-    rng, out = random.Random(3), []
+    rng, out = random.Random(3 + turn), []
     while sum(h + s for _, h, s in out) < HOLD_S * FPS:
         some = rng.sample(keys, len(keys))
         if out and some[0] == out[-1][0]:
@@ -58,8 +59,15 @@ class Explorer:
         self.blocked, self.aim, self.aim_till, self.stuck = set(), None, 0, 0
         self.done, self.given_up, self.pending, self.found, self.mark = Counter(), Counter(), [], {}, None
         self.scores, self.shots, self.finds, self.looking, self.proof, self.player = {}, [], [], 0, None, None     # pictures before each tap; what answered the keys in them; proof: for the tracker
+        self.keep, self.thing = False, False                                         # keep: what it went to stays a thing when no other like it is left; needed for later turns
         self.squares, self.into, self.scene = None, None, None                       # the picture in squares, when the steps are known both ways; the look of the square a press led to
+        self.before, self.done_before = 0, Counter()                                  # presses and touches when this turn began
         self.why, self.presses, self.waited, self.played, self.sure = "", 0, 0, 0, None
+        self.relearned = False
+        self.asks = 0                                                                # decisions on which the picture for the model was not steady
+        self.views = Counter()                                                       # pictures each look was in
+        self.wanted, self.shunned = [], set()                                        # kinds to go to first, in this order, and to keep from: gga_agent/lesson.py
+        self.limit, self.till, self.turns, self.spent, self.idle = FOR_S * FPS, UNTIL_S, 0, 0, 0       # later turns: again()
         self.waiting, self.later = [], Counter()                                     # touches in this run that brought nothing yet; kinds after which points came later
 
     # ---- called at every decision --------------------------------------------------------------------------------------
@@ -76,7 +84,7 @@ class Explorer:
     def _act(self, film, pics, now, elapsed, reading, roles):
         if self.over:
             return None
-        if elapsed > UNTIL_S or self.played > FOR_S * FPS:
+        if elapsed > self.till or self.played > self.limit:
             return self._end("time")
         if not reading or not reading[2] or now - reading[0] > FRESH or len(film) < 10:
             self.last, self.aim, self.shots = None, None, []
@@ -124,8 +132,27 @@ class Explorer:
         return self._touch(film, now, me, roles)
 
     def _end(self, why):
-        self.over, self.why, self.aim = True, why, None
+        self.idle = self.idle + 1 if self.turns and self.presses == self.before else 0
+        self.over, self.why, self.aim, self.spent, self.played = True, why, None, self.spent + self.played, 0
         return None
+
+    # ---- another turn, later in the game -------------------------------------------------------------------------------
+    def left(self):
+        """Whether another turn could find out anything: things to go to in a game of steps, or, where nobody was seen to answer the keys, more presses."""
+        return bool(self.keys) and self.idle < 2 and (self.step is not None or not self.player)
+
+    def again(self):
+        """Goes on where it stopped: to things not touched enough, or with other presses. What is known stays known."""
+        self.turns, self.over, self.why, self.before = self.turns + 1, False, "", self.presses
+        self.until = 0
+        self.limit, self.till, self.played, self.began = AGAIN_S * FPS, float("inf"), 0, None
+        self.last, self.aim, self.shots, self.into, self.stuck, self.waited = None, None, [], None, 0, 0
+        self.given_up, self.done_before = Counter(), Counter(self.done)
+        if self.step is not None and not self.squares and not self.relearned:        # the steps were seen but not the squares: once more from the start
+            self.relearned, self.step, self.effect, self.held, self.finds, self.player = True, None, {}, False, [], None
+            self.todo = deque(order(self.keys))
+        elif self.step is None:
+            self.held, self.todo = True, deque(holds(self.keys, self.turns))
 
     def _press(self, film, now, key, frames, rest):
         me = self._me(film)
@@ -213,10 +240,10 @@ class Explorer:
             self.into, self.blocked = None, set()
             return
         self.went[key].append((dx, dy, frames))
-        into, self.into = self.into, None
+        into, self.into, thing, self.thing = self.into, None, self.thing, False
         if into is not None and self.step and key in self.effect:
             went = max(abs(dx), abs(dy)) >= .6 * max(map(abs, self.effect[key]))
-            if went and into not in self.squares.few:              # a thing it stepped on is no floor
+            if went and into not in self.squares.few and not (self.keep and thing):              # a thing it stepped on is no floor
                 self.squares.free.add(into)
             elif not went and into not in self.squares.free:
                 self.squares.wall.add(into)
@@ -241,6 +268,7 @@ class Explorer:
         if self.squares and jpeg is not None:
             me = self._me([frame])
             self.squares.see(jpeg, me and me[2:4])
+            self.views.update(self.squares.few)
             return self.squares.things(frame["o"])
         return []
 
@@ -255,17 +283,20 @@ class Explorer:
         count, start, ways = Counter(o[1] for o in some), self._cell(me[2], me[3]), self._ways(me)[0]
         for o in some:
             kind, role, size = o[1], roles.get(o[1]), max(me[4:6])
-            danger = role in DANGER or o[0] in self.bad
+            danger = role in DANGER or o[0] in self.bad or kind in self.shunned
             most = 1 if danger and not self.found.get(kind, {}).get("score") else AGAIN if self.found.get(kind, {}).get("score") or self.later[kind] else TOUCHES
             if o[0] == me[0] or o[1] == me[1] or role in SKIP or count[kind] > MANY or max(o[4:6]) > BIG * size or max(o[4:6]) < .2 * size or self.found.get(kind, {}).get("end"):
                 continue
-            if self.done[kind] >= most or self.given_up[kind] >= 2 or not (0 < o[2] < self.size[0] and 0 < o[3] < self.size[1]) or self._meets(me, o):
+            if kind in self.shunned and self.done[kind]:            # tried once; then the model is believed
+                continue
+            if self.done[kind] - self.done_before[kind] >= most or self.given_up[kind] >= 2 or not (0 < o[2] < self.size[0] and 0 < o[3] < self.size[1]) or self._meets(me, o):
                 continue
             way = min((v for c, v in ways.items() if self._stands(me, start, c, o)), default=None)      # by the way there is, in steps
             if way is None:
                 continue
             moves = bool(self.squares) and self.squares.movers[int(kind[1:])] >= 3
-            best.append((way - 2000 * bool(self.later[kind]) - 1000 * bool(self.found.get(kind, {}).get("score")) + 8 * self.done[kind] + 8 * self.given_up[kind] + 5 * moves + 8 * danger - 4 * (role in GOOD), str(o[0]), o))
+            first = 4000 * (len(self.wanted) - self.wanted.index(kind)) if kind in self.wanted else 0
+            best.append((way - first - 2000 * bool(self.later[kind]) - 1000 * bool(self.found.get(kind, {}).get("score")) + 8 * self.done[kind] + 8 * self.given_up[kind] + 5 * moves + 8 * danger - 4 * (role in GOOD), str(o[0]), o))
         return min(best)[2] if best else None
 
     def _things(self, film, me, roles):
@@ -276,6 +307,8 @@ class Explorer:
         bad, (sx, sy) = [o for o in film[-1]["o"] if roles.get(o[1]) in DANGER], self.step
         out = []
         for c, n in self.squares.odd():
+            if self.keep and self.turns and self.views[n] < REAL:
+                continue
             if self.squares.free and not any(self.squares.at.get((c[0] + i, c[1] + j)) in self.squares.free for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                 continue                                           # no known floor beside it: a number in the status line, say
             o = [f"s{n}:{c[0]}:{c[1]}", f"s{n}", *self.squares.middle(c), .9 * sx, .9 * sy]
@@ -322,6 +355,7 @@ class Explorer:
             return []
         if self.squares:
             c, self.scene = self._cell(me[2], me[3]), self.squares.scene
+            self.thing = self._stands(me, c, tuple(c[i] + round(self.effect[go[0]][i] / self.step[i]) for i in (0, 1)), self.aim[0])
             self.into = self.squares.at.get(tuple(c[i] + round(self.effect[go[0]][i] / self.step[i]) for i in (0, 1)))
         return self._press(film, now, *go)
 
@@ -381,5 +415,5 @@ class Explorer:
         return (keys[min(there)[1]], TAP, REST - 2) if there else None
 
     def summary(self):
-        return dict(over=self.why or "still on", squares=self.squares and dict(size=[round(float(s), 1) for s in self.squares.step], looks=len(self.squares.looks), floor=len(self.squares.free), wall=len(self.squares.wall)), player=self.player, sure=self.sure, finds=len(self.finds), seconds=round(self.played / FPS, 1), presses=self.presses, step=self.step and [round(s, 1) if s < 1e9 else None for s in self.step],
+        return dict(over=self.why or "still on", squares=self.squares and dict(size=[round(float(s), 1) for s in self.squares.step], looks=len(self.squares.looks), floor=len(self.squares.free), wall=len(self.squares.wall)), player=self.player, sure=self.sure, finds=len(self.finds), seconds=round((self.spent + self.played) / FPS, 1), turns=self.turns, presses=self.presses, step=self.step and [round(s, 1) if s < 1e9 else None for s in self.step],
                     keys={k: [round(q, 2) for q in v] for k, v in self.effect.items()}, touched=dict(self.done), given_up=dict(self.given_up), brought={k: dict(v) for k, v in self.found.items()}, later=dict(self.later))

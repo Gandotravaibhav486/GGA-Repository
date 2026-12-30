@@ -3,6 +3,7 @@ import os
 import random
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 HOST = Path(sys.argv[1]).resolve()
@@ -64,11 +65,17 @@ class Game:
         self.f += 1
 
 
-def play(game, never=()):
-    e, plan, t = Explorer(list(WAY) + ["r"], [COLS * N, ROWS * N], never), [], 0
+def play(game, never=(), keep=False):
+    e = Explorer(list(WAY) + ["r"], [COLS * N, ROWS * N], never)
+    e.keep = keep
     for _ in range(20):
         game.frame([], [])
-    while game.f < 1700 and not e.over:
+    return play_on(e, game, 1700)
+
+
+def play_on(e, game, end):
+    plan = []
+    while game.f < end and not e.over:
         now = game.f - 1
         said = e.act(game.film[-600:], game.pics, now, now / 20, (now // 12 * 12, game.film[now // 12 * 12]["score"], True), {})
         if e.looking:                                        # its thread: in play frames go by meanwhile
@@ -104,9 +111,83 @@ assert len(gold) == 1 and kinds == gold, (kinds, e.found)
 assert any(o[1] == gold[0] for f in g.film for o in f["o"])
 print("what scored is a goal, what did nothing is not; and it is in the film")
 
+g = Game()
+e = play(g, ["r"], keep=True)
+assert g.score == 2 and "pot" in g.touched
+# told to the model: the picture, what was found, and its answer
+from gga_agent import lesson                                 # noqa: E402
+asked = []
+def say(jpeg, text, tokens):
+    asked.append((jpeg, text))
+    return 'Well: {"things":{"A":"coin","Z":"x"},"go_for":["B","A","Q",3],"avoid":["B","C"],"strategy":"take the  coins"}'
+L = lesson.Lesson(dict(description="Gather coins.", controls="Arrow keys", width=COLS * N, height=ROWS * N), say)
+g.me = [4, 9]                                                # beside the pot, which it covered
+g.frame([], [])
+g.film[-1]["o"] += e.view(g.film[-1], g.pics[g.film[-1]["f"]])
+assert L.due(e) and L.start(e, g.film, g.pics, {})
+while L.busy:
+    time.sleep(.01)
+assert L.failed == 0 and L.notes() == "plan: take the coins", L.summary()
+marks = {m["name"]: m for m in L.marks}
+right = {"YOU": [tuple(g.me)], "pot": [g.pot], "pit": [g.pit]}
+squares = {(round(a[0] / N - .5), round(a[1] / N - .5)) for m in L.marks for a in m["at"]}
+assert squares <= {tuple(g.me), g.pot, g.pit} and g.pot in squares and tuple(g.me) in squares, L.marks
+pot = next(m for m in L.marks if m["at"][0][0] // N == g.pot[0] and m["at"][0][1] // N == g.pot[1])
+assert f"touching {pot['name']} brought no" in asked[0][1] and "was not touched yet" in asked[0][1] and "ArrowLeft moves YOU one step left" in asked[0][1] and "Gather coins." in asked[0][1], asked[0][1]
+assert cv2.imdecode(np.frombuffer(asked[0][0], np.uint8), 1).shape == (ROWS * N, COLS * N, 3)
+assert not (set(L.plan["avoid"]) & set(L.plan["go_for"])) and e.wanted == L.plan["go_for"] and not L.due(e)
+for bad in ("no", '{"go_for":["A"]}', '{"strategy": " "}', "{broken"):
+    try:
+        L.read(bad, {"k1": "A"})
+    except (ValueError, TypeError):
+        continue
+    raise AssertionError(bad)
+L.say, L.knew = lambda *a: "nothing", None
+for _ in range(5):
+    L.start(e, g.film, g.pics, {})
+    while L.busy:
+        time.sleep(.01)
+assert L.failed == 3 and L.notes() == "plan: take the coins"
+print("the model is told once, with the right things marked, and a bad answer changes nothing")
+
+# another turn
+assert e.left()
+g.coins |= {(12, 11), (5, 3)}
+was, before = g.score, e.presses
+assert g.touched[-1] != "pit"
+e.wanted = [next(m["kind"] for m in L.marks if (m["at"][0][0] // N, m["at"][0][1] // N) == g.pit)]
+e.again()
+play_on(e, g, g.f + 700)
+assert g.touched[-1] == "pit" or "pit" in g.touched, g.touched
+print("what the model wants first is gone to first")
+e.wanted, e.shunned = [], {k for k in e.done if not e.found[k]["score"]}
+was, before = g.score, e.presses
+e.again()
+end = g.f + 700
+play_on(e, g, end)
+assert e.over and g.score == was + 2 and e.turns == 2 and e.presses > before, (g.score, was, e.summary())
+print("another turn takes the new things, with what was known:", e.why)
+for _ in range(2):
+    e.again()
+    play_on(e, g, g.f + 700)
+if e.idle < 2:
+    e.done_before = Counter()
+print("turns that find nothing to do:", e.idle)
+
 e = play(Game(answers=False), ["r"])
 assert e.over and e.player is None and not e.proof and e.presses < 40, e.summary()
 print("nobody answers the keys: nobody is taken for the player, and it ends:", e.why)
+n = e.presses
+assert e.left()
+e.again()
+g2 = Game(answers=False)
+for _ in range(20):
+    g2.frame([], [])
+play_on(e, g2, 700)
+assert e.over and n < e.presses <= n + 40 and e.left(), e.summary()
+e.player = "by held keys"
+assert not e.left()
+print("another turn presses more where nobody answered, and none where the player is known")
 
 e = Explorer(list(WAY), [800, 560])
 assert e.act([], {}, 5, .2, None, {}) is None and e.act(g.film[:60], g.pics, 59, 3, (48, 0, False), {}) is None and not e.over
