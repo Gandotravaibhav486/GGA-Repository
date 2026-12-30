@@ -65,19 +65,44 @@ assert code == 0
 '''
 
 PAIR = '''import json
+def film(folder, name):
+    """The pictures the agent saw as one video, 20 a second; they are taken away after it, as they are some 5 GB a game."""
+    import cv2, numpy as np
+    t, out, last = time.time(), None, None
+    try:
+        data = open(folder / 'frames.bin', 'rb')
+        for f, at, n in map(json.loads, open(folder / 'frames.jsonl')):
+            data.seek(at)
+            pic = cv2.imdecode(np.frombuffer(data.read(n), np.uint8), cv2.IMREAD_COLOR)
+            if pic.shape[1] > 960:
+                pic = cv2.resize(pic, (pic.shape[1] // 4 * 2, pic.shape[0] // 4 * 2), interpolation=cv2.INTER_AREA)
+            if out is None:
+                VIDEOS.mkdir(parents=True, exist_ok=True)
+                out = cv2.VideoWriter(str(VIDEOS / f'{name}.webm'), cv2.VideoWriter_fourcc(*'VP80'), 20, pic.shape[1::-1])
+            for _ in range(min(40, f - last) if last is not None else 1):                # a frame that was not seen: the one before stands
+                out.write(pic)
+            last = f
+        out.release()
+        print('video', name, round((VIDEOS / f'{name}.webm').stat().st_size / 1e6, 1), 'MB in', round(time.time() - t), 's', flush=True)
+    except Exception as exc:                                   # a missing video must not cost the scores
+        print('no video of', name, repr(exc)[:200], flush=True)
+    for f in ('frames.bin', 'frames.jsonl'):
+        (folder / f).unlink(missing_ok=True)
+VIDEOS = Path('/kaggle/working/videos')
 codes, table = [], []
 todo = [(g, r) for r in REPEATS.split(',') for g in GAMES.split(',')]
 for i, (g, r) in enumerate(todo):
     for arm, on in (('without', '0'), ('with', '1'))[::1 if i % 2 == 0 else -1]:       # the switch is read when the agent is loaded: a process each; who goes first alternates
         if (time.time() - T0) / 60 > 225:
             print('time is up before', g, r, arm, flush=True); continue
-        codes.append(subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', arm + '=gga_agent/agent.py', '--games', g, '--only', r, '--minutes', MINUTES,
+        codes.append(subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', arm + '=gga_agent/agent.py', '--games', g, '--only', r, '--minutes', MINUTES, '--frames',
                                      '--out', '/kaggle/working/runs/' + arm], cwd=W, env=dict(os.environ, PYTHONPATH=os.environ['GGA_OFFICIAL'], **{'PARLIAMENT_' + SWITCH.upper(): on})).returncode)
         e = json.loads(Path(f'/kaggle/working/runs/{arm}/{arm}/{g}/r{r}/episode.json').read_text())
         s = e.get('agent_stats') or {}
         table.append((g, r, arm, e['score'], e['raw'], s.get('planner'), e['warnings']))
         print('RESULT', *table[-1], round((time.time() - T0) / 60), 'min', flush=True)
         print(SWITCH, s.get(SWITCH), 'baseline', s.get('baseline_model'), 'log', s.get('log'), flush=True)
+        film(Path(f'/kaggle/working/runs/{arm}/{arm}/{g}/r{r}'), f'{g}_r{r}_{arm}_{SWITCH}')
         if s and (s['helper_dead'] or s['switches'][SWITCH] != (on == '1')) and len(table) < 3:
             server.kill(); raise SystemExit('the helper died or the switch is wrong: stopped')
 print(*table, sep=chr(10))
