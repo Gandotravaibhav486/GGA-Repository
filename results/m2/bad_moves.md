@@ -40,3 +40,19 @@ fix. Before it, the average with the memory was 0.083, an interval of -0.006 to 
 
 - The stand-in answers at random (30% Space, 25% pointer, 15% nothing, 30% arrows) and cannot read, so the line in the prompt is untested. It also points at random places; a model that points at what it wants may gain more from "point there" becoming a key.
 - Lane Rush, Gap Runner, Coil Snake and Gem Thruster were not looked at while building. Lane Rush was, for the fix.
+
+## With Qwen-4 on Kaggle: undecided
+
+One private run, Qwen4-35B-A3B, internet off: Off Line, 10 minutes a game, the same two seeds without and with the memory.
+
+| Seed | Score without | Score with | Planner's share, without / with | Answers changed by the memory |
+|---|---|---|---|---|
+| 10 | 0.064 | 0.104 | 16% / 45% | 8 of 457 |
+| 11 | 0.085 | 0.069 | 28% / 31% | 111 of 591 |
+| **Average** | **0.074** | **0.086** | 22% / 38% | |
+
+- One better, one worse. In the better game the memory changed 8 answers while the planner made 45% of the moves, so the gain is not shown to come from the memory. Where the memory did act (111 changes) the score was lower.
+- Missed turns: 274 of 535 (51%) without, 268 of 699 (38%) with. The number missed is the same; there were more cues, as the player left the line more often. Time on the line was 71% without and 67% with. No improvement is claimed.
+- **The part that finds useless inputs never fired.** Space is useless in play and changed the player's movement in only 2 of 45 presses in one game and 12 of 67 in the other. But the player's movement also changed by itself in about 40% of quiet moments, over the limit of 30% at which the memory stops judging. The
+  stand-in's games did not show this.
+- All changes were an arrow key swapped for nothing.
