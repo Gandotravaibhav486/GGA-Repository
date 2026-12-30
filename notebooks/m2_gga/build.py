@@ -1,11 +1,11 @@
-"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun NAME | --explore NAME GAME,... REPEAT,... | --badmoves NAME GAME,... REPEAT,...]
+"""Builds the private Kaggle notebook that plays the four public GGA games: python notebooks/m2_gga/build.py HOST_PROJECT OUT_DIR [--rerun NAME | --explore NAME GAME,... REPEAT,... | --badmoves NAME GAME,... REPEAT,...] [--minutes N]
 
 Three agents on the same games and seeds, 10 minutes each, one game at a time, internet off:
   base        the host project's baseline: Qwen-4 picks moves from the screen
   live        the host project's live agent: baseline plus a planner in one simulator written by Qwen-4
   parliament  the same, with the movement of the simulator made of weighted PoE-World rules (gga_agent/)
 --explore instead plays games of parliament twice on the same seeds, without and with the exploring phase (gga_agent/explore.py).
---badmoves does so with the memory of bad moves (gga_agent/badmoves.py).
+--badmoves does so with the memory of bad moves (gga_agent/badmoves.py). For GAME,... a set of experiments/game_sets.json can be named.
 The host project's code is packed into the notebook, which stays private and is not committed here."""
 import base64
 import io
@@ -20,6 +20,9 @@ RERUN = "--rerun" in sys.argv
 FIRST = "gga-parliament-m2-four-games"
 SWITCH = next((w for w in ("explore", "badmoves") if f"--{w}" in sys.argv), None)
 EXPLORE = sys.argv[sys.argv.index(f"--{SWITCH}") + 1:][:3] if SWITCH else None
+if EXPLORE:                                                   # a named set of games stands for its games
+    EXPLORE[1] = ",".join(json.loads((REPO / "experiments/game_sets.json").read_text()).get(EXPLORE[1], [EXPLORE[1]]))
+MINUTES = str(float(sys.argv[sys.argv.index("--minutes") + 1])) if "--minutes" in sys.argv else "10"
 NAME = EXPLORE[0] if EXPLORE else sys.argv[sys.argv.index("--rerun") + 1] if RERUN else FIRST
 sys.path[:0] = [str(HOST)]
 from bench.make_kaggle import MODELS, SETUP
@@ -120,7 +123,7 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 if p.is_file() and "__pycache__" not in p.parts:
                     tar.add(p, p.relative_to(root))
     tar.add(REPO / "experiments/gga_report.py", "gga_report.py")
-cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {max(4500, m['wait'])}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"SWITCH, GAMES, REPEATS, MINUTES = {SWITCH!r}, {EXPLORE[1]!r}, {EXPLORE[2]!r}, '10'\n" + PAIR if EXPLORE else f"RERUN = {RERUN}\n" + RUN]
+cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', {max(4500, m['wait'])}, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP, f"SWITCH, GAMES, REPEATS, MINUTES = {SWITCH!r}, {EXPLORE[1]!r}, {EXPLORE[2]!r}, {MINUTES!r}\n" + PAIR if EXPLORE else f"RERUN = {RERUN}\n" + RUN]
 [compile(c, "cell", "exec") for c in cells]
 OUT.mkdir(parents=True, exist_ok=True)
 (OUT / f"{NAME}.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},

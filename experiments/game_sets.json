@@ -1,0 +1,4 @@
+{
+"ten": ["asteroid_capitalist", "off_line", "cavebots", "blarglike", "rain_dodge", "brick_wall", "lane_rush", "gem_thruster", "tile_merge", "coil_snake"],
+"why ten": "The four public games and six of our own, all from the development games. Left out of the fourteen: drone_turret and canvas_td (no keys for moving), gap_runner (one key, a jump), g2048 (same rules as tile_merge)."
+}
