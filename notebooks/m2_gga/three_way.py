@@ -16,7 +16,7 @@ ap.add_argument("host", type=Path)
 ap.add_argument("out", type=Path)
 ap.add_argument("name")
 ap.add_argument("--rev", default="8d973b7", help="the commit that was submitted")
-ap.add_argument("--record", default="HEAD", help="the commit whose record of dropped rules is added to it: parliament.py, the same but for the record, and rulelog.py")
+ap.add_argument("--record", default="8cf37de", help="the commit whose record of dropped rules is added to it: parliament.py, the same but for the record, and rulelog.py")
 args = ap.parse_args()
 HOST, REPO = args.host.resolve(), Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(HOST)]

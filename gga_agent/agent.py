@@ -1,10 +1,13 @@
 """The parliament agent: the host project's live agent (baseline, tracker, planner), with its helper process replaced by
 gga_agent/mind.py and its tracker by gga_agent/player.py."""
+import io
 import re
 import sys
 import threading
 from collections import deque
 from pathlib import Path
+
+from PIL import Image
 
 HERE = Path(__file__).resolve()
 sys.path[:0] = [str(HERE.parents[1])]
@@ -12,9 +15,10 @@ from agents import live                    # noqa: E402
 from gga_agent.player import OWN, AskingWatch   # noqa: E402
 from gga_agent.ends import carry            # noqa: E402
 from gga_agent.explore import FLAT_S, FPS, IDLE, SHARE, Explorer   # noqa: E402
-from gga_agent.lesson import Lesson       # noqa: E402
+from gga_agent.lesson import Lesson, found       # noqa: E402
+from gga_agent.coach import Coach         # noqa: E402
 from gga_agent.badmoves import Memory, jobs    # noqa: E402
-from gga_agent.switches import AGAIN, BADMOVES, EXPLORE, LESSON, METER, PLAYER, STATE    # noqa: E402
+from gga_agent.switches import AGAIN, BADMOVES, COACH, EXPLORE, LESSON, METER, PLAYER, STATE    # noqa: E402
 
 
 class Helper(live.Helper):
@@ -44,6 +48,14 @@ if METER:
     live.Planner = Planner
 
 
+def small(jpeg, side=640):
+    im = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    im.thumbnail((side, side))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
 class Told(live.baseline.Agent):
     """The baseline, which is also told what was found out about the controls in this game."""
     notes = staticmethod(lambda: "")
@@ -59,16 +71,16 @@ class Told(live.baseline.Agent):
 
 class Agent(live.Agent):
     back_at = 0.0                                             # when the last turn of exploring ended
-    explorer, exploring, ask_at, moves, lesson = None, False, 0, None, None
+    explorer, exploring, ask_at, moves, lesson, coach = None, False, 0, None, None, None
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        if BADMOVES or LESSON:
+        if BADMOVES or LESSON or COACH:
             self.base = Told()
 
     def _new_game(self, obs):
         self.explorer, self.exploring, self.ask_at, self.back_at = None, False, 0, 0.0             # the old one must not mark the new film
-        self.moves = self.lesson = None
+        self.moves = self.lesson = self.coach = None
         self.best, self.best_at, self.heard_scores = None, 0.0, []
         self.drove = deque()                                     # (when, whether the planner had the move) of the last FLAT_S
         super()._new_game(obs)
@@ -82,13 +94,34 @@ class Agent(live.Agent):
             self.explorer.keep = LESSON or AGAIN
             if LESSON:
                 self.lesson = Lesson(obs.info, self._say)
-        if BADMOVES or LESSON:
-            parts = [p for p in (self.moves, self.lesson) if p]
-            self.base.notes = lambda: "; ".join(t for t in (p.notes() for p in parts) if t)
+        if COACH:
+            self.coach = Coach(self._advise)
+        if BADMOVES or LESSON or COACH:
+            parts = [p for p in (self.moves, self.lesson, self.coach) if p]
+            self.base.notes = lambda: "; ".join(t for t in (p.notes() for p in parts if p is not self.coach or not self._explores()) if t)
 
     @staticmethod
     def _say(jpeg, text, tokens):
         return live.llm.chat([{"role": "user", "content": [live.llm.image_part(jpeg), {"type": "text", "text": text}]}], tokens)
+
+    @staticmethod
+    def _advise(jpegs, text, tokens):
+        return live.llm.chat([{"role": "user", "content": [*map(live.llm.image_part, map(small, jpegs)), {"type": "text", "text": text}]}], tokens)
+
+    def _explores(self):
+        """Whether the exploring is on or has still to begin."""
+        return bool(self.explorer and not self.explorer.over)
+
+    def step(self, obs, tools):
+        action = super().step(obs, tools)
+        if self.coach:                                           # after the move is chosen, and never in the exploring's way
+            try:
+                e = self.explorer
+                known = found(e, {}).replace("YOU", "the player") if e and e.over and (e.step and e.effect or e.player and not str(e.player).startswith("error")) else ""
+                self.coach.step(obs, self.mind.state["last"], self._explores(), self.in_charge == "planner", list(self.base.past), known)
+            except Exception as exc:
+                self.coach.why = f"step: {type(exc).__name__}: {exc}"[:160]
+        return action
 
     def _roles(self):
         return {f"k{k}": v for k, v in dict(self.watch.p.called).items()} if PLAYER else {}
@@ -187,4 +220,4 @@ class Agent(live.Agent):
             self.plans.film, self.plans.level = lambda: self.watch.film, lambda: self.mind.state.get("level")
 
     def _summary(self):
-        return dict(super()._summary(), switches=STATE, badmoves=self.moves and self.moves.summary(), explore=self.explorer and self.explorer.summary(), lesson=self.lesson and self.lesson.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))
+        return dict(super()._summary(), switches=STATE, badmoves=self.moves and self.moves.summary(), explore=self.explorer and self.explorer.summary(), lesson=self.lesson and self.lesson.summary(), coach=self.coach and self.coach.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))
