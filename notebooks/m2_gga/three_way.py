@@ -1,0 +1,155 @@
+"""Builds the private Kaggle notebook of the three-way comparison: python notebooks/m2_gga/three_way.py HOST_PROJECT OUT_DIR NAME [--rev COMMIT]. Nothing is uploaded or started.
+
+H08 as submitted, and gga_agent/ of a commit without and with exploring, on the same games and seeds, internet off. Rules: results/m2/three_way_plan.md
+The host project's code is packed into the notebook, which stays private and is not committed here."""
+import argparse
+import base64
+import io
+import json
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+ap = argparse.ArgumentParser()
+ap.add_argument("host", type=Path)
+ap.add_argument("out", type=Path)
+ap.add_argument("name")
+ap.add_argument("--rev", default="8d973b7", help="the commit that was submitted")
+args = ap.parse_args()
+HOST, REPO = args.host.resolve(), Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(HOST)]
+from bench.make_kaggle import MODELS, SETUP     # noqa: E402
+
+HELD_OUT = "radius_raid,zero_volt_x,space_huggers,canvas_cruiser"
+GAMES = "canvas_cruiser,canvas_td,radius_raid,g2048,zero_volt_x,drone_turret,space_huggers,gap_runner"
+SEEDS, MINUTES, STOP_MIN = "17,18", 10, 660
+
+
+def swap(text, a, b):
+    assert text.count(a) == 1, (a, text.count(a))
+    return text.replace(a, b)
+
+
+# H08's submission lets requests with pictures share the text in front of them (its notebook's share_image_prefixes)
+SHARE = '''path = Path("/sgl-workspace/sglang/python/sglang/srt/managers/schedule_batch.py")
+doc = "sharing across different media while preserving same-media reuse.\\n"
+if args.root == Path("/"):
+    src = path.read_text()
+    assert src.count(doc) == 1, "bind_multimodal_cache_namespace not found"
+    end = src.index("\\n", src.index(doc) + len(doc)) + 1
+    path.write_text(src[:end] + "        return  # image pad tokens already carry the image's sha256\\n" + src[end:])
+    say("requests with pictures share their text")
+'''
+server = swap((HOST / "agents/qwen4_server.py").read_text(), 'say("starting SGLang")\n', SHARE + 'say("starting SGLang")\n')
+h08 = swap((HOST / "reflex_h08/agent_on.py").read_text(), "'http://127.0.0.1:8001'), 'qwen4'", "'http://127.0.0.1:8001'), 'local'")
+h08 = swap(h08, "        self.a = _Play()\n", "        MANAGER.wait_until(120)               # as in its submission: the model is waited for before a game, not in it\n        self.a = _Play()\n")
+compile(server, "server", "exec"), compile(h08, "h08", "exec")
+
+RUN = '''import json, shutil
+ARMS = {'h08': ('reflex_h08/agent_on.py', '0'), 'h02_off': ('gga_agent/agent.py', '0'), 'h02_on': ('gga_agent/agent.py', '1')}
+OUT = Path('/kaggle/working')
+minutes = lambda: (time.time() - T0) / 60
+def play(out, arm, game, seed, length, frames=False):
+    """One game in a process of its own: the switches are read when an agent is loaded."""
+    agent, explore = ARMS[arm]
+    env = dict(os.environ, PYTHONPATH=os.environ['GGA_OFFICIAL'], FLASH_URL='http://127.0.0.1:8000', GGA_BRAIN_DIR='/tmp', PARLIAMENT_EXPLORE=explore)
+    try:
+        subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', f'{arm}={agent}', '--games', game, '--only', seed, '--minutes', str(length), '--out', str(out / arm)]
+                       + ['--frames'] * frames, cwd=W, env=env, timeout=60 * (2.5 * length + 8))
+        return json.loads((out / arm / arm / game / f'r{seed}' / 'episode.json').read_text())
+    except Exception as exc:                                   # one lost game must not cost the others
+        print('LOST', game, seed, arm, repr(exc)[:300], flush=True)
+def brief(e):
+    s = e.get('agent_stats') or {}
+    m = s.get('baseline_model') or {}
+    return dict(score=e['score'], raw=e['raw'], speed=e.get('speed'), warnings=e['warnings'], planner=s.get('planner'), moves=s.get('steps'), explored=s.get('explored'),
+                replies=s.get('actor_calls', m.get('replies')), reply_s=(s.get('actor_s') or [m.get('think_s_median')])[0], slowest_ms=e.get('slowest_step_ms'))
+def film(folder, name):
+    import cv2, numpy as np
+    out = last = None
+    try:
+        (OUT / 'videos').mkdir(exist_ok=True)
+        data = open(folder / 'frames.bin', 'rb')
+        for f, at, n in map(json.loads, open(folder / 'frames.jsonl')):
+            data.seek(at)
+            pic = cv2.imdecode(np.frombuffer(data.read(n), np.uint8), cv2.IMREAD_COLOR)
+            if pic.shape[1] > 960:
+                pic = cv2.resize(pic, (pic.shape[1] // 4 * 2, pic.shape[0] // 4 * 2), interpolation=cv2.INTER_AREA)
+            out = out or cv2.VideoWriter(str(OUT / f'videos/{name}.webm'), cv2.VideoWriter_fourcc(*'VP80'), 20, pic.shape[1::-1])
+            for _ in range(min(40, f - last) if last is not None else 1):
+                out.write(pic)
+            last = f
+        out.release()
+    except Exception as exc:
+        print('no video of', name, repr(exc)[:200], flush=True)
+    for f in ('frames.bin', 'frames.jsonl'):
+        (folder / f).unlink(missing_ok=True)
+
+# a short game of each agent first: nothing long is started if one of them does not work here
+for arm in ARMS:
+    e = play(Path('/tmp/gate'), arm, 'off_line', '99', GATE)
+    b = e and brief(e)
+    print('GATE', arm, b, flush=True)
+    s = (e or {}).get('agent_stats') or {}
+    bad = 'no game' if not e else 'crashed' if e['crashed'] else 'too few replies' if (b['replies'] or 0) < (10 if arm == 'h02_on' else 20 * GATE) else 'too slow' if (e.get('speed') or 0) < .9 else ''
+    if not bad and arm == 'h08' and (s['h08'].get('error') or s['h08'].get('look_error')):
+        bad = 'H08 reports an error'
+    if not bad and arm != 'h08' and (s['helper_dead'] or s['switches']['explore'] != (arm == 'h02_on')):
+        bad = 'the helper died or the switch is wrong'
+    if bad:
+        print(open('/kaggle/working/server.log').read()[-2000:]); server.kill()
+        raise SystemExit(f'{arm}: {bad}. The long run was not started')
+
+done, longest = [], 0
+for i, (seed, game) in enumerate((r, g) for r in SEEDS.split(',') for g in GAMES.split(',')):
+    if minutes() + max(longest, 3 * 1.1 * MINUTES) > STOP_MIN:
+        print('time is up before', game, seed, flush=True); break
+    if server.poll() is not None:
+        print('the model server stopped before', game, seed, open('/kaggle/working/server.log').read()[-2000:], flush=True); break
+    began, names = minutes(), list(ARMS)
+    for arm in names[i % 3:] + names[:i % 3]:
+        video = game not in HELD_OUT.split(',')               # held-out games are never looked at
+        e = play(OUT / 'runs', arm, game, seed, MINUTES, video)
+        if e:
+            print('RESULT', json.dumps(dict(game=game, seed=seed, arm=arm, at_min=round(minutes()), **brief(e)), default=str), flush=True)
+            if video:
+                film(OUT / 'runs' / arm / arm / game / f'r{seed}', f'{game}_r{seed}_{arm}')
+    longest = max(longest, minutes() - began)
+    if all((OUT / 'runs' / a / a / game / f'r{seed}' / 'episode.json').exists() for a in ARMS):
+        done.append((game, seed))
+    subprocess.run([sys.executable, 'three_way.py', str(W), str(OUT / 'runs'), str(OUT / 'scores.md')], cwd=W, stdout=subprocess.DEVNULL)
+print((OUT / 'scores.md').read_text() if (OUT / 'scores.md').exists() else 'no scores', flush=True)
+server.terminate()
+subprocess.run(f'rm -rf {OUT}/runs/*/.gga_root {OUT}/project', shell=True)
+print(f'finished by all three: {len(done)} of {len(SEEDS.split(",")) * len(GAMES.split(","))} games and seeds after {minutes():.0f} min')
+'''
+
+m, buf = MODELS["qwen4"], io.BytesIO()
+rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", args.rev], capture_output=True, text=True, check=True).stdout.strip()
+ours = tarfile.open(fileobj=io.BytesIO(subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", rev, "gga_agent"], capture_output=True, check=True).stdout))
+with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+    def text(name, body):
+        t = tarfile.TarInfo(name)
+        t.size = len(body.encode())
+        tar.addfile(t, io.BytesIO(body.encode()))
+    for d in ("bench", "agents", "perception", "sim"):
+        for p in sorted((HOST / d).rglob("*")):
+            if p.is_file() and "__pycache__" not in p.parts and p.name != "qwen4_server.py":
+                tar.add(p, p.relative_to(HOST))
+    for f in ours.getmembers():
+        if f.isfile():
+            tar.addfile(f, ours.extractfile(f))
+    text("agents/qwen4_server.py", server)
+    text("reflex_h08/agent_on.py", h08)
+    text("three_way.py", (REPO / "experiments/three_way.py").read_text())
+cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', 4500, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP,
+         f"GAMES, HELD_OUT, SEEDS = {GAMES!r}, {HELD_OUT!r}, {SEEDS!r}\nMINUTES, STOP_MIN, GATE = {MINUTES}, {STOP_MIN}, 1.5\n" + RUN]
+[compile(c, "cell", "exec") for c in cells]
+args.out.mkdir(parents=True, exist_ok=True)
+(args.out / f"{args.name}.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
+    "cells": [{"id": f"c{i}", "cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": c} for i, c in enumerate(cells)]}))
+(args.out / "kernel-metadata.json").write_text(json.dumps({"id": f"vaibhav486/{args.name}", "title": args.name, "code_file": f"{args.name}.ipynb", "language": "python", "kernel_type": "notebook",
+    "is_private": True, "enable_gpu": True, "machine_shape": "NvidiaRtxPro6000", "enable_internet": False, "competition_sources": ["generalist-gaming-agent"], "model_sources": m["models"],
+    "dataset_sources": ["teddybrown414/gga-practice-pack", *m["datasets"]], "kernel_sources": []}, indent=1))
+print(f"built {args.out}: gga_agent of {rev}, {len(buf.getvalue()) // 1024} KB of code")
