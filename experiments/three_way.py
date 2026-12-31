@@ -1,6 +1,6 @@
 """Scores of the three-way run: python experiments/three_way.py HOST_PROJECT RUNS_DIR [OUT.md]. Rules: results/m2/three_way_plan.md
 
-Reads RUNS_DIR/<agent>/<agent>/<game>/r<seed>/episode.json. Only games and seeds that all three agents finished count."""
+Reads RUNS_DIR/<agent>/<agent>/<game>/r<seed>/episode.json. Only games and seeds that all agents finished count; an agent without a single game was left out of the run."""
 import json
 import math
 import sys
@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-ARMS = dict(h08="H08", h02_off="H02, exploring off", h02_on="H02, exploring on")
+ARMS = dict(h08="H08", h02_off="H02, exploring off", h02_on="H02, exploring on", h02_coach="H02 with the coach, exploring off")
+PAIRS = ("h08", "h02_off"), ("h02_off", "h02_on"), ("h02_off", "h02_coach"), ("h08", "h02_on"), ("h08", "h02_coach")
 
 
 def counts(e):
@@ -22,6 +23,8 @@ def counts(e):
 
 def load(runs):
     got = {}
+    for a in [a for a in ARMS if a == "h02_coach" and not list(Path(runs).glob(f"{a}/{a}/*/r*/episode.json"))]:
+        del ARMS[a]
     for a in ARMS:
         for p in sorted(Path(runs).glob(f"{a}/{a}/*/r*/episode.json")):
             e = json.loads(p.read_text())
@@ -49,18 +52,18 @@ def report(plays, left_out, bootstrap):
     total = {a: float(np.mean([avg(a, g) for g in games])) for a in ARMS}
     out += ["| **Average** | | " + " | ".join(f"**{total[a]:.3f}**" for a in ARMS) + " |", ""]
     res = {}
-    for a, b in (("h08", "h02_off"), ("h02_off", "h02_on"), ("h08", "h02_on")):
+    for a, b in [p for p in PAIRS if set(p) <= set(ARMS)]:
         c = res[a, b] = compare(plays, a, b, bootstrap)
         said = "too few pairs to decide" if c["clear"] is None else f"{ARMS[c['clear']]} is clearly better" if c["clear"] else "no clear winner"
         out.append(f"- **{ARMS[b]} against {ARMS[a]}: {said}.** Difference {c['mean']:+.3f} (90% interval {c['lo']:+.3f} to {c['hi']:+.3f}); better in {c['up']}, worse in {c['down']} of {c['n']} pairs, {c['need']} needed.")
-    may = [ARMS[b] for b in ("h02_off", "h02_on") if res["h08", b]["n"] >= 12 and total[b] >= total["h08"] and res["h08", b]["down"] <= res["h08", b]["n"] / 2]
+    may = [ARMS[b] for b in ARMS if b != "h08" and res["h08", b]["n"] >= 12 and total[b] >= total["h08"] and res["h08", b]["down"] <= res["h08", b]["n"] / 2]
     out += [f"- **H02 may be submitted again:** {'yes, ' + ' and '.join(may) if may else 'no'}.", "", "| Agent | Planner's share of moves | Model replies a game | Typical reply time |", "|---|---|---|---|"]
     for a in ARMS:
         c = [counts(v[a]) for v in plays.values()]
         times = [x[2] for x in c if x[2] is not None]
         out.append(f"| {ARMS[a]} | {'has none' if c[0][0] is None else format(np.mean([x[0] for x in c]), '.1%')} | {np.mean([x[1] for x in c]):.0f} | {format(np.median(times), '.2f') + ' s' if times else '-'} |")
     warn = [f"{g} seed {r}, {ARMS[a]}: {', '.join(v[a]['warnings'])}" for (g, r), v in plays.items() for a in ARMS if v[a]["warnings"]]
-    out += ["", "Warnings: " + ("; ".join(warn) or "none") + ".", "Left out, not finished by all three: " + (", ".join(f"{g} seed {r}" for g, r in left_out) or "none") + "."]
+    out += ["", "Warnings: " + ("; ".join(warn) or "none") + ".", "Left out, not finished by all: " + (", ".join(f"{g} seed {r}" for g, r in left_out) or "none") + "."]
     return "\n".join(out) + "\n"
 
 
@@ -68,7 +71,7 @@ if __name__ == "__main__":
     sys.path[:0] = [sys.argv[1]]
     from bench.compare import bootstrap
     plays, left_out = load(sys.argv[2])
-    text = report(plays, left_out, bootstrap) if plays else "No game was finished by all three agents.\n"
+    text = report(plays, left_out, bootstrap) if plays else "No game was finished by all agents.\n"
     print(text)
     if len(sys.argv) > 3:
         Path(sys.argv[3]).write_text(text)

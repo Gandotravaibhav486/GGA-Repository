@@ -1,6 +1,6 @@
 """Builds the private Kaggle notebook of the three-way comparison: python notebooks/m2_gga/three_way.py HOST_PROJECT OUT_DIR NAME [--rev COMMIT]. Nothing is uploaded or started.
 
-H08 as submitted, and gga_agent/ of a commit without and with exploring, on the same games and seeds, internet off. Rules: results/m2/three_way_plan.md
+H08 as submitted, gga_agent/ of a commit without and with exploring, and the newer one with the coach and without exploring, on the same games and seeds, internet off. Rules: results/m2/three_way_plan.md
 The host project's code is packed into the notebook, which stays private and is not committed here."""
 import argparse
 import base64
@@ -17,6 +17,7 @@ ap.add_argument("out", type=Path)
 ap.add_argument("name")
 ap.add_argument("--rev", default="8d973b7", help="the commit that was submitted")
 ap.add_argument("--record", default="8cf37de", help="the commit whose record of dropped rules is added to it: parliament.py, the same but for the record, and rulelog.py")
+ap.add_argument("--coach", default="a8c6349", help="the commit of the fourth agent, which has the coach")
 args = ap.parse_args()
 HOST, REPO = args.host.resolve(), Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(HOST)]
@@ -24,7 +25,7 @@ from bench.make_kaggle import MODELS, SETUP     # noqa: E402
 
 HELD_OUT = "radius_raid,zero_volt_x,space_huggers,canvas_cruiser"
 GAMES = "canvas_cruiser,canvas_td,radius_raid,g2048,zero_volt_x,drone_turret,space_huggers,gap_runner"
-SEEDS, MINUTES, STOP_MIN = "17,18", 10, 660
+SEEDS, MINUTES, STOP_MIN = "17,18", 9, 680      # Kaggle ends a session after 12 h, and what is not saved by then is lost
 
 
 def swap(text, a, b):
@@ -48,18 +49,21 @@ h08 = swap(h08, "        self.a = _Play()\n", "        MANAGER.wait_until(120)  
 compile(server, "server", "exec"), compile(h08, "h08", "exec")
 
 RUN = '''import json, shutil
-ARMS = {'h08': ('reflex_h08/agent_on.py', '0'), 'h02_off': ('gga_agent/agent.py', '0'), 'h02_on': ('gga_agent/agent.py', '1')}
+ARMS = {'h08': ('reflex_h08/agent_on.py', '0', '0'), 'h02_off': ('gga_agent/agent.py', '0', '0'), 'h02_on': ('gga_agent/agent.py', '1', '0'), 'h02_coach': ('gga_agent/agent.py', '0', '1')}      # file, exploring, coach
+NEW = W.parent / 'project_coach'                             # the coach's H02 is a newer one: a project of its own, or it would load files of the other
+shutil.copytree(W, NEW, ignore=shutil.ignore_patterns('gga_agent', 'coach_version', '__pycache__'))
+shutil.copytree(W / 'coach_version/gga_agent', NEW / 'gga_agent')
 OUT = Path('/kaggle/working')
 minutes = lambda: (time.time() - T0) / 60
 def play(out, arm, game, seed, length, frames=False):
     """One game in a process of its own: the switches are read when an agent is loaded."""
-    agent, explore = ARMS[arm]
-    env = dict(os.environ, PYTHONPATH=os.environ['GGA_OFFICIAL'], FLASH_URL='http://127.0.0.1:8000', GGA_BRAIN_DIR='/tmp', PARLIAMENT_EXPLORE=explore,
+    agent, explore, coach = ARMS[arm]
+    env = dict(os.environ, PYTHONPATH=os.environ['GGA_OFFICIAL'], PARLIAMENT_COACH=coach, FLASH_URL='http://127.0.0.1:8000', GGA_BRAIN_DIR='/tmp', PARLIAMENT_EXPLORE=explore,
                PARLIAMENT_RULES_LOG=str(OUT / 'rules' / f'{game}_r{seed}_{arm}.jsonl'), PARLIAMENT_RULES_TEXT='0' if game in HELD_OUT.split(',') else '1')
     (OUT / 'rules').mkdir(exist_ok=True)
     try:
         subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', f'{arm}={agent}', '--games', game, '--only', seed, '--minutes', str(length), '--out', str(out / arm)]
-                       + ['--frames'] * frames, cwd=W, env=env, timeout=60 * (2.5 * length + 8))
+                       + ['--frames'] * frames, cwd=NEW if coach == '1' else W, env=env, timeout=60 * (2.5 * length + 8))
         return json.loads((out / arm / arm / game / f'r{seed}' / 'episode.json').read_text())
     except Exception as exc:                                   # one lost game must not cost the others
         print('LOST', game, seed, arm, repr(exc)[:300], flush=True)
@@ -67,7 +71,8 @@ def brief(e):
     s = e.get('agent_stats') or {}
     m = s.get('baseline_model') or {}
     return dict(score=e['score'], raw=e['raw'], speed=e.get('speed'), warnings=e['warnings'], planner=s.get('planner'), moves=s.get('steps'), explored=s.get('explored'),
-                replies=s.get('actor_calls', m.get('replies')), reply_s=(s.get('actor_s') or [m.get('think_s_median')])[0], slowest_ms=e.get('slowest_step_ms'))
+                replies=s.get('actor_calls', m.get('replies')), reply_s=(s.get('actor_s') or [m.get('think_s_median')])[0], slowest_ms=e.get('slowest_step_ms'),
+                **(dict(strategies=len(s['coach']['plans']), coach_failed=s['coach']['failed']) if s.get('coach') else {}))
 def film(folder, name):
     import cv2, numpy as np
     out = last = None
@@ -90,7 +95,7 @@ def film(folder, name):
         (folder / f).unlink(missing_ok=True)
 
 # a short game of each agent first: nothing long is started if one of them does not work here
-for arm in ARMS:
+for arm in list(ARMS):
     e = play(Path('/tmp/gate'), arm, 'off_line', '99', GATE)
     b = e and brief(e)
     print('GATE', arm, b, flush=True)
@@ -98,6 +103,10 @@ for arm in ARMS:
     bad = 'no game' if not e else 'crashed' if e['crashed'] else 'too few replies' if (b['replies'] or 0) < (10 if arm == 'h02_on' else 20 * GATE) else 'too slow' if (e.get('speed') or 0) < .9 else ''
     if not bad and arm == 'h08' and (s['h08'].get('error') or s['h08'].get('look_error')):
         bad = 'H08 reports an error'
+    if arm == 'h02_coach' and (bad or s['helper_dead'] or not s['switches'].get('coach') or s['switches']['explore'] or not s['coach']['plans']):
+        print('THE COACH IS LEFT OUT, the other three play on:', bad or s.get('coach') or 'wrong switches', flush=True)     # it must not cost the run it was added to
+        del ARMS[arm]
+        continue
     if not bad and arm != 'h08' and (s['helper_dead'] or s['switches']['explore'] != (arm == 'h02_on')):
         bad = 'the helper died or the switch is wrong'
     if bad:
@@ -106,13 +115,13 @@ for arm in ARMS:
 
 done, longest = [], 0
 for i, (seed, game) in enumerate((r, g) for r in SEEDS.split(',') for g in GAMES.split(',')):
-    if minutes() + max(longest, 3 * 1.1 * MINUTES) > STOP_MIN:
+    if minutes() + max(longest, len(ARMS) * 1.1 * MINUTES) > STOP_MIN:
         print('time is up before', game, seed, flush=True); break
     if server.poll() is not None:
         print('the model server stopped before', game, seed, open('/kaggle/working/server.log').read()[-2000:], flush=True); break
     began, names = minutes(), list(ARMS)
-    for arm in names[i % 3:] + names[:i % 3]:
-        video = game not in HELD_OUT.split(',')               # held-out games are never looked at
+    for arm in names[(k := (i + i // 8) % len(names)):] + names[:k]:
+        video = game not in HELD_OUT.split(',') and seed == SEEDS.split(',')[0]      # held-out games are never looked at; a video takes about 2 min in which nothing plays
         e = play(OUT / 'runs', arm, game, seed, MINUTES, video)
         if e:
             print('RESULT', json.dumps(dict(game=game, seed=seed, arm=arm, at_min=round(minutes()), **brief(e)), default=str), flush=True)
@@ -123,10 +132,11 @@ for i, (seed, game) in enumerate((r, g) for r in SEEDS.split(',') for g in GAMES
         done.append((game, seed))
     subprocess.run([sys.executable, 'three_way.py', str(W), str(OUT / 'runs'), str(OUT / 'scores.md')], cwd=W, stdout=subprocess.DEVNULL)
     subprocess.run([sys.executable, 'rules.py', str(OUT / 'rules'), str(OUT / 'rules.md')], cwd=W)
+    subprocess.run([sys.executable, 'strategies.py', str(OUT / 'runs'), str(OUT / 'strategies.md')], cwd=W)
 print((OUT / 'scores.md').read_text() if (OUT / 'scores.md').exists() else 'no scores', flush=True)
 server.terminate()
-subprocess.run(f'rm -rf {OUT}/runs/*/.gga_root {OUT}/project', shell=True)
-print(f'finished by all three: {len(done)} of {len(SEEDS.split(",")) * len(GAMES.split(","))} games and seeds after {minutes():.0f} min')
+subprocess.run(f'rm -rf {OUT}/runs/*/.gga_root {OUT}/project {NEW}', shell=True)
+print(f'finished by all {len(ARMS)}: {len(done)} of {len(SEEDS.split(",")) * len(GAMES.split(","))} games and seeds after {minutes():.0f} min')
 '''
 
 m, buf = MODELS["qwen4"], io.BytesIO()
@@ -143,6 +153,13 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 tar.add(p, p.relative_to(HOST))
     for f in ("parliament.py", "rulelog.py"):
         text(f"gga_agent/{f}", subprocess.run(["git", "-C", str(REPO), "show", f"{args.record}:gga_agent/{f}"], capture_output=True, text=True, check=True).stdout)
+    newer = tarfile.open(fileobj=io.BytesIO(subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", args.coach, "gga_agent"], capture_output=True, check=True).stdout))
+    for f in newer.getmembers():
+        if f.isfile():
+            body = newer.extractfile(f)
+            f.name = f"coach_version/{f.name}"
+            tar.addfile(f, body)
+    text("strategies.py", (REPO / "experiments/strategies.py").read_text())
     text("rules.py", (REPO / "experiments/rules.py").read_text())
     for f in ours.getmembers():
         if f.isfile() and f.name != "gga_agent/parliament.py":
