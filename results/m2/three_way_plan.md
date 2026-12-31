@@ -39,3 +39,11 @@ With fewer than 16 finished pairs, "clearly" asks for at least three quarters of
 - Two seeds a game find big differences only. The averages are mostly made by `canvas_cruiser`, `canvas_td` and `g2048`, where scores are high; the count of pairs weighs all games alike.
 - Reported with every score: the planner's share of moves, the number of model replies and the typical reply time. In 5-minute games of Off Line H08 had 954 replies at 0.20 s and H02 404 at 0.28 s, on different seeds and servers: a possible cause, not yet a finding.
 - The score readers are the host project's and the practice pack's, not the organisers'.
+
+## Second run, at the same time
+
+Written on 31 Dec 2026 before any score of either run. The first run has the coach only without exploring; this one asks whether the coach helps **with** exploring.
+
+- **Agents:** `h02_on` and `h02_both`, both `gga_agent/` at `a8c6349` with exploring on; only the coach differs. Not the same code as `h02_on` of the first run, and another server: scores are compared inside a run only.
+- **Plays:** the same 8 games, seeds 17, 18 and 19, 10 minutes: 48 games, 24 pairs, about 8.5 hours. No videos.
+- **Clear:** better in at least 18 of 24 pairs (by luck about 1%) and a higher average; with fewer pairs three quarters of them, nothing below 12. Better: the coach is tested on more games. Worse: it is not used with exploring. It decides nothing about a submission, H08 does not play here.

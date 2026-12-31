@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-ARMS = dict(h08="H08", h02_off="H02, exploring off", h02_on="H02, exploring on", h02_coach="H02 with the coach, exploring off")
-PAIRS = ("h08", "h02_off"), ("h02_off", "h02_on"), ("h02_off", "h02_coach"), ("h08", "h02_on"), ("h08", "h02_coach")
+ARMS = dict(h08="H08", h02_off="H02, exploring off", h02_on="H02, exploring on", h02_coach="H02 with the coach, exploring off", h02_both="H02 with the coach, exploring on")
+PAIRS = ("h08", "h02_off"), ("h02_off", "h02_on"), ("h02_off", "h02_coach"), ("h08", "h02_on"), ("h08", "h02_coach"), ("h02_on", "h02_both")
 
 
 def counts(e):
@@ -23,7 +23,7 @@ def counts(e):
 
 def load(runs):
     got = {}
-    for a in [a for a in ARMS if a == "h02_coach" and not list(Path(runs).glob(f"{a}/{a}/*/r*/episode.json"))]:
+    for a in [a for a in ARMS if not list(Path(runs).glob(f"{a}/{a}/*/r*/episode.json"))]:
         del ARMS[a]
     for a in ARMS:
         for p in sorted(Path(runs).glob(f"{a}/{a}/*/r*/episode.json")):
@@ -56,8 +56,8 @@ def report(plays, left_out, bootstrap):
         c = res[a, b] = compare(plays, a, b, bootstrap)
         said = "too few pairs to decide" if c["clear"] is None else f"{ARMS[c['clear']]} is clearly better" if c["clear"] else "no clear winner"
         out.append(f"- **{ARMS[b]} against {ARMS[a]}: {said}.** Difference {c['mean']:+.3f} (90% interval {c['lo']:+.3f} to {c['hi']:+.3f}); better in {c['up']}, worse in {c['down']} of {c['n']} pairs, {c['need']} needed.")
-    may = [ARMS[b] for b in ARMS if b != "h08" and res["h08", b]["n"] >= 12 and total[b] >= total["h08"] and res["h08", b]["down"] <= res["h08", b]["n"] / 2]
-    out += [f"- **H02 may be submitted again:** {'yes, ' + ' and '.join(may) if may else 'no'}.", "", "| Agent | Planner's share of moves | Model replies a game | Typical reply time |", "|---|---|---|---|"]
+    may = [ARMS[b] for b in ARMS if b != "h08" and "h08" in ARMS and res["h08", b]["n"] >= 12 and total[b] >= total["h08"] and res["h08", b]["down"] <= res["h08", b]["n"] / 2]
+    out += [f"- **H02 may be submitted again:** {'yes, ' + ' and '.join(may) if may else 'no' if 'h08' in ARMS else 'not decided here, H08 did not play'}.", "", "| Agent | Planner's share of moves | Model replies a game | Typical reply time |", "|---|---|---|---|"]
     for a in ARMS:
         c = [counts(v[a]) for v in plays.values()]
         times = [x[2] for x in c if x[2] is not None]
