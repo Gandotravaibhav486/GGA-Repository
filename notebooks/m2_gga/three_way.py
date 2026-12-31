@@ -16,6 +16,7 @@ ap.add_argument("host", type=Path)
 ap.add_argument("out", type=Path)
 ap.add_argument("name")
 ap.add_argument("--rev", default="8d973b7", help="the commit that was submitted")
+ap.add_argument("--record", default="HEAD", help="the commit whose record of dropped rules is added to it: parliament.py, the same but for the record, and rulelog.py")
 args = ap.parse_args()
 HOST, REPO = args.host.resolve(), Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(HOST)]
@@ -53,7 +54,9 @@ minutes = lambda: (time.time() - T0) / 60
 def play(out, arm, game, seed, length, frames=False):
     """One game in a process of its own: the switches are read when an agent is loaded."""
     agent, explore = ARMS[arm]
-    env = dict(os.environ, PYTHONPATH=os.environ['GGA_OFFICIAL'], FLASH_URL='http://127.0.0.1:8000', GGA_BRAIN_DIR='/tmp', PARLIAMENT_EXPLORE=explore)
+    env = dict(os.environ, PYTHONPATH=os.environ['GGA_OFFICIAL'], FLASH_URL='http://127.0.0.1:8000', GGA_BRAIN_DIR='/tmp', PARLIAMENT_EXPLORE=explore,
+               PARLIAMENT_RULES_LOG=str(OUT / 'rules' / f'{game}_r{seed}_{arm}.jsonl'), PARLIAMENT_RULES_TEXT='0' if game in HELD_OUT.split(',') else '1')
+    (OUT / 'rules').mkdir(exist_ok=True)
     try:
         subprocess.run([sys.executable, '-u', '-m', 'bench.run', '--arm', f'{arm}={agent}', '--games', game, '--only', seed, '--minutes', str(length), '--out', str(out / arm)]
                        + ['--frames'] * frames, cwd=W, env=env, timeout=60 * (2.5 * length + 8))
@@ -119,6 +122,7 @@ for i, (seed, game) in enumerate((r, g) for r in SEEDS.split(',') for g in GAMES
     if all((OUT / 'runs' / a / a / game / f'r{seed}' / 'episode.json').exists() for a in ARMS):
         done.append((game, seed))
     subprocess.run([sys.executable, 'three_way.py', str(W), str(OUT / 'runs'), str(OUT / 'scores.md')], cwd=W, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, 'rules.py', str(OUT / 'rules'), str(OUT / 'rules.md')], cwd=W)
 print((OUT / 'scores.md').read_text() if (OUT / 'scores.md').exists() else 'no scores', flush=True)
 server.terminate()
 subprocess.run(f'rm -rf {OUT}/runs/*/.gga_root {OUT}/project', shell=True)
@@ -137,8 +141,11 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for p in sorted((HOST / d).rglob("*")):
             if p.is_file() and "__pycache__" not in p.parts and p.name != "qwen4_server.py":
                 tar.add(p, p.relative_to(HOST))
+    for f in ("parliament.py", "rulelog.py"):
+        text(f"gga_agent/{f}", subprocess.run(["git", "-C", str(REPO), "show", f"{args.record}:gga_agent/{f}"], capture_output=True, text=True, check=True).stdout)
+    text("rules.py", (REPO / "experiments/rules.py").read_text())
     for f in ours.getmembers():
-        if f.isfile():
+        if f.isfile() and f.name != "gga_agent/parliament.py":
             tar.addfile(f, ours.extractfile(f))
     text("agents/qwen4_server.py", server)
     text("reflex_h08/agent_on.py", h08)

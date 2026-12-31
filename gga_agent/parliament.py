@@ -26,7 +26,7 @@ from sim.join import join
 from sim.planner import controls
 from sim.sandbox import check, run
 
-from gga_agent import aims, ends
+from gga_agent import aims, ends, rulelog
 from gga_agent.switches import AHEAD, FAST, GOALS, MEASURE, STEER, RELAX, REST, TAPS
 
 SURPRISE, PRUNE, L1 = 0.2, 0.01, 0.01      # nats worse than a perfect expert; lowest weight kept (paper); weight penalty
@@ -155,13 +155,15 @@ def step(state, keys, mouse):
 '''
 
 
-def rules_in(text):
-    """The rules in a reply, each as the source of a function that builds it, with the helpers and constants of its block."""
+def rules_in(text, lost=None):
+    """The rules in a reply, each as the source of a function that builds it, with the helpers and constants of its block. lost: a list that gets the others and why."""
     out = []
     for block in re.findall(r"```(?:python|py)?\s*\n(.*?)(?:```|\Z)", text.split("</think>")[-1], re.S):
         try:
             body = ast.parse(textwrap.dedent(block)).body
         except (SyntaxError, ValueError, RecursionError):
+            if lost is not None:
+                lost += [((name, block), "the code does not parse") for name in re.findall(r"def (rule\w*)", block)]
             continue
         mine = [n for n in body if isinstance(n, ast.FunctionDef) and n.name.startswith("rule")]
         rest = [n for n in body if n not in mine and isinstance(n, (ast.FunctionDef, ast.Assign, ast.Import)) and getattr(n, "name", "") != "touches"]
@@ -169,6 +171,8 @@ def rules_in(text):
             src = "\n".join(ast.unparse(m) for m in [*rest, n])
             if check(src + "\ndef init_extra(h): pass\ndef step(s, k, m): pass\n") is None:
                 out.append((n.name, src))
+            elif lost is not None:
+                lost.append(((n.name, src), "it uses something that is not allowed"))
     return out
 
 
@@ -402,14 +406,17 @@ class Parliament:
     def refit(self, choose=True):
         """Fits the weights of every group and prunes; keeps what each transition's surprise is."""
         self.weights, self.bad, self.guess = {}, {}, {}
+        before, why = {g: self.rules[g] + self.spare.get(g, []) for g in self.samples}, {}      # for the record alone, as all that says why
         for g, own in self.measured.items():                     # always those of the newest film
             self.rules[g] = BUILT_IN + own + [r for r in self.rules[g] if r not in BUILT_IN and not r[0].startswith(OWN_NAME)]
         if AHEAD:                                                # rules not in use now may be of use beside new ones, or on newer film
             for g in self.samples:
                 self.rules[g] = list(dict.fromkeys(BUILT_IN + self.rules[g] + [r for r in self.spare.get(g, []) if not r[0].startswith(OWN_NAME)]))[:POOL]
         table = {g: self.rules[g] for g in self.samples}
+        why.update({(g, r): f"more than {POOL} rules for this kind" for g in before for r in before[g] if r not in table[g]})
         got = self.said(table) if table else {}
         if got is None:                                          # a rule that ran on a few moments does not on all: without the written ones
+            why.update({(g, r): "the rules together crashed or were too slow on the whole film" for g in table for r in table[g]})
             for g in table:
                 self.rules[g] = list(BUILT_IN)
             got = self.said({g: self.rules[g] for g in table}) or {}
@@ -418,17 +425,22 @@ class Parliament:
             real = np.array([a[2:] for a in self.samples[g]], float)
             if AHEAD:
                 one = different(m)
+                why.update({(g, r): "it never says anything" if np.isnan(m[:, :, j]).all() else "it says the same as another rule" for j, r in enumerate(self.rules[g]) if j not in one})
                 self.rules[g], m = [self.rules[g][j] for j in one], m[:, :, one]
             pool[g] = self.rules[g], m, real
             w, _ = fit(m, real)
             order = sorted({0, *[j for j in np.argsort(-w) if w[j] > PRUNE][:KEEP]})      # 0: "keeps its velocity" stays, for when all else is silent
+            why.update({(g, r): f"weight {PRUNE} or less" if w[j] <= PRUNE else f"not among the {KEEP} heaviest" for j, r in enumerate(self.rules[g]) if j not in order})
             w, nll = fit(m[:, :, order], real)
             self.rules[g], self.weights[g] = [self.rules[g][j] for j in order], w
             self.bad[g] = nll.sum(1) - 2 * -math.log(UNIFORM + (1 - FLOOR) / Z)
         if AHEAD and choose and pool:
+            self.tried = {}
             self.look_ahead(pool)
+            why.update({(g, r): "the forecast one second ahead is no better with it" for g, rules in self.tried.items() for r in rules})
         if self.taps and choose and "player" in self.weights:
             self.try_taps()
+        rulelog.weighed(self.samples, before, self.rules, why, self.weights)
 
     def try_taps(self):
         """Taps are used when the player is nearer to where it really is a second later with them, beside the rules there are or beside "stands still" alone; in both halves of the film."""
@@ -463,7 +475,7 @@ class Parliament:
         end, mean = time.time() + AHEAD_S, lambda v: float(np.mean(v[0] + v[1]))
         index = {g: {r: j for j, r in enumerate(p[0])} for g, p in pool.items()}
         now = {g: tuple(index[g][r] for r in self.rules[g]) for g in pool}
-        known, seen = {}, defaultdict(set)
+        known, seen, first = {}, defaultdict(set), dict(now)
 
         def weigh(g, js):
             if (g, js) not in known:
@@ -503,6 +515,7 @@ class Parliament:
             spare = [r for r in pool[g][0] if r not in {pool[g][0][j] for j in js}]
             self.rules[g], self.spare[g] = [pool[g][0][j] for j in js], spare
         self.missed = {g: round(mean(v), 3) for g, v in best.items()}
+        self.tried = {g: {pool[g][0][j] for js in [first[g], *seen[g]] for j in js} for g in now}      # for the record
 
     def cases(self, g, n=8):
         """The transitions of a group that are explained worst, as text: one per moment."""
@@ -527,7 +540,11 @@ class Parliament:
             text += "\n\nRules there are already:\n```\n" + (old or "it keeps its velocity") + "\n```\nThey do not explain these moments (positions with [input held], then the next move):\n" + \
                 "\n".join(self.cases(g)) + "\n\nWrite new rules for what causes these, each with one cause. Do not repeat the rules there are."
         self.calls += REPLIES
-        return [r for a in self.ask([{"role": "user", "content": self.data + [{"type": "text", "text": text}]}], REPLIES, 2500, .7, False) for r in rules_in(a["text"])]
+        lost = []
+        got = [r for a in self.ask([{"role": "user", "content": self.data + [{"type": "text", "text": text}]}], REPLIES, 2500, .7, False) for r in rules_in(a["text"], lost)]
+        for r, why in lost:
+            rulelog.written(g, [r], why)
+        return got
 
     def round(self, first=False):
         """Asks about the kinds that are not explained yet, adds the rules and fits again. Returns the program."""
@@ -541,7 +558,11 @@ class Parliament:
         with ThreadPoolExecutor(GROUPS if FAST else 3) as ex:
             def one(g):
                 try:
-                    return self.screened(g, [a for a in dict.fromkeys(self.propose(g, not any(s and not n.startswith(OWN_NAME) for n, s in self.rules[g]))) if a not in self.rules[g]])
+                    new = [a for a in dict.fromkeys(self.propose(g, not any(s and not n.startswith(OWN_NAME) for n, s in self.rules[g]))) if a not in self.rules[g]]
+                    good = self.screened(g, new)
+                    rulelog.written(g, good)
+                    rulelog.written(g, [a for a in new if a not in good], "it crashes or is too slow")
+                    return good
                 except Exception as exc:                         # a failed request must not lose the other kinds
                     NOTES.append(dict(error=f"{type(exc).__name__}: {exc}"[:150]))
                     return []
@@ -671,6 +692,7 @@ def write(ask, info, frames, looks, jpeg, **more):
         return [dict(text=f"```python\n{code}```", tokens=0, seconds=time.time() - t, finish="stop")]
     r = host_write(through, info, frames, looks, jpeg, **more)
     pool.shutdown(wait=False)
+    rulelog.add("checked", trusted=r["trusted"], why=r["why"], chosen=r["chosen"], error=r["score"], constant_speed=r["cv"])
     now["events"] = next((c.get("part") for c in r["log"] if c.get("code") == r["code"]), None)
     NOTES.append(dict(player_check=V.has_player(frames), written=r["score"], constant_velocity=r["cv"], chosen=r["chosen"], trusted=r["trusted"], why=r["why"], rounds=len(rounds), rule_requests=p.calls,
                       with_ends=sum(bool(c.get("part")) and c["score"] is not None for c in r["log"]), seconds=r["seconds"], first_s=r["first_s"], first_trusted_s=r["first_trusted_s"],
@@ -698,4 +720,6 @@ def repair(ask, info, frames, looks, jpeg, code, size, better=.95):
         r = V.judge(new, frames, pick, size) if new else dict(ok=False, score=None)
         if r["ok"] and r["score"] is not None and r["failed"] <= .02 * len(pick) and (best is None or r["score"] < best["score"]):
             best = dict(code=new, score=r["score"], was=old["score"])
-    return best if best and (old["score"] is None or best["score"] < better * old["score"]) else None
+    good = bool(best and (old["score"] is None or best["score"] < better * old["score"]))
+    rulelog.add("repair", better=good, error=best and best["score"], was=old["score"])
+    return best if good else None

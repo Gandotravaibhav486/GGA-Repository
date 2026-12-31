@@ -12,6 +12,7 @@ Written on 31 Dec 2026, before the run and before any of its scores. Not started
 
 - **Games (8):** `radius_raid`, `zero_volt_x`, `space_huggers`, `canvas_cruiser`, `gap_runner`, `drone_turret`, `canvas_td`, `g2048`. The first four are held out and were already used once for H02's exploring test; only their scores, warnings and counts are read, and they get no video. The last four are development games on which H02 was never tuned or tested. H08 was tested (not tuned) on `drone_turret` and `canvas_td`. The other five held-out games stay unused.
 - **Plays:** seeds 17 and 18, never used before, 10 minutes a game: 48 games, 16 per agent, about 9 to 10 hours. One game at a time. The three agents play the same game and seed right after each other, and who goes first changes each time.
+- **Record of rules (added 31 Dec, before the run):** both H02 versions write down every rule Qwen-4 wrote, whether it is in use and why not (`gga_agent/rulelog.py`, table by `experiments/rules.py`). For held-out games only counts and reasons, no names and no code. It changes nothing in what is kept: on two made-up films the program is the same letter by letter as without it.
 - **Stopping:** by the clock only (11 hours). Only games that all three agents finished count, so a run that is cut short can still be read.
 
 ## What the scores decide
