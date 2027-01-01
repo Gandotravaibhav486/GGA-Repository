@@ -20,4 +20,5 @@ BADMOVES = os.environ.get("PARLIAMENT_BADMOVES", "0") != "0"  # moves that went 
 LESSON = os.environ.get("PARLIAMENT_LESSON", "0") != "0"      # what the exploring found is shown to the model in one marked picture, and its strategy kept: gga_agent/lesson.py. Off until tested
 AGAIN = os.environ.get("PARLIAMENT_AGAIN", "0") != "0"        # exploring again, for 20 s, when the best score has stood still for 90 s and no planner is at work. Off until tested
 COACH = os.environ.get("PARLIAMENT_COACH", "0") != "0"        # a strategy for the backup player, written anew about every 20 s, never while exploring: gga_agent/coach.py. Off until tested
-STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE, colour=COLOUR, steer=STEER, taps=TAPS, goals=GOALS, explore=EXPLORE, badmoves=BADMOVES, lesson=LESSON, again=AGAIN, coach=COACH)
+LABELS = os.environ.get("PARLIAMENT_LABELS", "0") != "0"      # the backup player gets its screenshot with boxes and names on what the tracker follows: gga_agent/labels.py. Off until tested
+STATE = dict(player=PLAYER, fast=FAST, relax=RELAX, meter=METER, real_ends=REAL, rest=REST, ahead=AHEAD, measure=MEASURE, colour=COLOUR, steer=STEER, taps=TAPS, goals=GOALS, explore=EXPLORE, badmoves=BADMOVES, lesson=LESSON, again=AGAIN, coach=COACH, labels=LABELS)

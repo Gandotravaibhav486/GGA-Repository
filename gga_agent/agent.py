@@ -7,7 +7,7 @@ import threading
 from collections import deque
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 HERE = Path(__file__).resolve()
 sys.path[:0] = [str(HERE.parents[1])]
@@ -18,7 +18,8 @@ from gga_agent.explore import FLAT_S, FPS, IDLE, SHARE, Explorer   # noqa: E402
 from gga_agent.lesson import Lesson, found       # noqa: E402
 from gga_agent.coach import Coach         # noqa: E402
 from gga_agent.badmoves import Memory, jobs    # noqa: E402
-from gga_agent.switches import AGAIN, BADMOVES, COACH, EXPLORE, LESSON, METER, PLAYER, STATE    # noqa: E402
+from gga_agent.labels import Labels, Naming, small as thumb       # noqa: E402
+from gga_agent.switches import AGAIN, BADMOVES, COACH, EXPLORE, LABELS, LESSON, METER, PLAYER, STATE    # noqa: E402
 
 
 class Helper(live.Helper):
@@ -33,6 +34,16 @@ class Helper(live.Helper):
 live.Helper = Helper
 if PLAYER:                                  # else the host's own tracker, as before the fix
     live.Watch = AskingWatch
+
+
+class NamedWatch(AskingWatch):
+    def __init__(self, info, memory=None):
+        super().__init__(info, memory)
+        self.p = Naming(info["width"], info["height"])
+
+
+if PLAYER and LABELS:
+    live.Watch = NamedWatch
 
 
 class Planner(live.Planner):
@@ -59,6 +70,18 @@ def small(jpeg, side=640):
 class Told(live.baseline.Agent):
     """The baseline, which is also told what was found out about the controls in this game."""
     notes = staticmethod(lambda: "")
+    label = staticmethod(lambda jpeg, at: None)               # -> (picture with names on it, a line about them), or None
+    plain = None                                              # the last picture without them
+
+    def _marked(self, jpeg, info, at):
+        """The picture with names on it. Whether the screen has changed is still told by the plain one: boxes come and go by themselves."""
+        was, self.plain = self.plain, thumb(jpeg)
+        still = was is not None and ImageStat.Stat(ImageChops.difference(self.plain, was)).mean[0] < .05
+        got = self.label(jpeg, at)
+        if got:
+            jpeg, info = got[0], dict(info, controls=f"{info['controls']}\n{got[1]}")
+        self.thumb = thumb(jpeg) if still else None
+        return jpeg, info
 
     def _think(self, jpeg, info, at, game):
         try:
@@ -66,16 +89,18 @@ class Told(live.baseline.Agent):
                 info = dict(info, controls=f"{info['controls']}\nFound out in this game: {found}.")
         except Exception:
             pass
+        if LABELS:
+            jpeg, info = self._marked(jpeg, info, at)
         super()._think(jpeg, info, at, game)
 
 
 class Agent(live.Agent):
     back_at = 0.0                                             # when the last turn of exploring ended
-    explorer, exploring, ask_at, moves, lesson, coach = None, False, 0, None, None, None
+    explorer, exploring, ask_at, moves, lesson, coach, labels = None, False, 0, None, None, None, None
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        if BADMOVES or LESSON or COACH:
+        if BADMOVES or LESSON or COACH or LABELS:
             self.base = Told()
 
     def _new_game(self, obs):
@@ -96,6 +121,9 @@ class Agent(live.Agent):
                 self.lesson = Lesson(obs.info, self._say)
         if COACH:
             self.coach = Coach(self._advise)
+        if LABELS and PLAYER:
+            self.labels, self.base.plain = Labels(), None
+            self.base.label = self._label
         if BADMOVES or LESSON or COACH:
             parts = [p for p in (self.moves, self.lesson, self.coach) if p]
             self.base.notes = lambda: "; ".join(t for t in (p.notes() for p in parts if p is not self.coach or not self._explores()) if t)
@@ -107,6 +135,18 @@ class Agent(live.Agent):
     @staticmethod
     def _advise(jpegs, text, tokens):
         return live.llm.chat([{"role": "user", "content": [*map(live.llm.image_part, map(small, jpegs)), {"type": "text", "text": text}]}], tokens)
+
+    def _label(self, jpeg, at):
+        """In the thread that asks the model, which may wait a moment for the tracker: boxes of another moment would lie beside the things."""
+        marks = self.labels
+        try:
+            watch, f = self.watch, round(at * self.watch_info["fps"])
+            self.eyes.wait(f, live.LOOK)
+            return marks.picture(jpeg, watch.p.marks.get(f), self.size)
+        except Exception as exc:
+            marks.add(errors=1)
+            marks.why = f"{type(exc).__name__}: {exc}"[:160]
+            return None
 
     def _explores(self):
         """Whether the exploring is on or has still to begin."""
@@ -220,4 +260,4 @@ class Agent(live.Agent):
             self.plans.film, self.plans.level = lambda: self.watch.film, lambda: self.mind.state.get("level")
 
     def _summary(self):
-        return dict(super()._summary(), switches=STATE, badmoves=self.moves and self.moves.summary(), explore=self.explorer and self.explorer.summary(), lesson=self.lesson and self.lesson.summary(), coach=self.coach and self.coach.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))
+        return dict(super()._summary(), switches=STATE, badmoves=self.moves and self.moves.summary(), explore=self.explorer and self.explorer.summary(), lesson=self.lesson and self.lesson.summary(), coach=self.coach and self.coach.summary(), labels=self.labels and self.labels.summary(), player=PLAYER and dict(self.watch.count, identities=self.watch.p.own - OWN))

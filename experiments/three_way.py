@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-ARMS = dict(h08="H08", h02_off="H02, exploring off", h02_on="H02, exploring on", h02_coach="H02 with the coach, exploring off", h02_both="H02 with the coach, exploring on")
-PAIRS = ("h08", "h02_off"), ("h02_off", "h02_on"), ("h02_off", "h02_coach"), ("h08", "h02_on"), ("h08", "h02_coach"), ("h02_on", "h02_both")
+ARMS = dict(h08="H08", h02_off="H02, exploring off", h02_on="H02, exploring on", h02_coach="H02 with the coach, exploring off", h02_both="H02 with the coach, exploring on", h02_labels="H02 with names on the picture, exploring off")
+PAIRS = ("h08", "h02_off"), ("h02_off", "h02_on"), ("h02_off", "h02_coach"), ("h08", "h02_on"), ("h08", "h02_coach"), ("h02_on", "h02_both"), ("h02_off", "h02_labels")
 
 
 def counts(e):

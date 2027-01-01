@@ -19,7 +19,9 @@ ap.add_argument("--rev", default="8d973b7", help="the commit that was submitted"
 ap.add_argument("--record", default="8cf37de", help="the commit whose record of dropped rules is added to it: parliament.py, the same but for the record, and rulelog.py")
 ap.add_argument("--coach", default="a8c6349", help="the commit of the fourth agent, which has the coach")
 ap.add_argument("--second", action="store_true", help="the second run instead: the newer H02 with exploring, without and with the coach, on three seeds")
+ap.add_argument("--labels", help="the run of this commit without and with names on the player's picture, on three seeds")
 args = ap.parse_args()
+args.coach = args.labels or args.coach
 HOST, REPO = args.host.resolve(), Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(HOST)]
 from bench.make_kaggle import MODELS, SETUP     # noqa: E402
@@ -148,6 +150,14 @@ if args.second:
     RUN = swap(RUN, "(10 if arm == 'h02_on' else 20 * GATE)", "10")
     RUN = swap(RUN, "s['switches']['explore'] != (arm == 'h02_on')", "not s['switches']['explore'] or s['switches']['coach'] != (arm == 'h02_both')")
     RUN = swap(RUN, "and seed == SEEDS.split(',')[0] ", "and False ")
+if args.labels:
+    SEEDS, MINUTES = "20,21,22", 10
+    at = RUN.index("ARMS = {"), RUN.index("      # file, exploring, coach")
+    RUN = RUN[:at[0]] + "ARMS = {'h02_off': ('gga_agent/agent.py', '0', '0'), 'h02_labels': ('gga_agent/agent.py', '0', '0')}" + RUN[at[1]:]
+    RUN = swap(RUN, "cwd=NEW if coach == '1' else W,", "cwd=NEW,")
+    RUN = swap(RUN, "PARLIAMENT_COACH=coach,", "PARLIAMENT_COACH=coach, PARLIAMENT_LABELS=str(int(arm == 'h02_labels')), PARLIAMENT_LABELS_DIR=str(OUT / 'labelled' / f'{game}_r{seed}'),")
+    RUN = swap(RUN, "s['switches']['explore'] != (arm == 'h02_on')", "s['switches']['explore'] or s['switches']['labels'] != (arm == 'h02_labels') or arm == 'h02_labels' and (not s['labels']['labelled'] or s['labels']['errors'])")
+    RUN = swap(RUN, "            if video:\n                film(", "            if arm == 'h02_labels':\n                print('LABELS', game, seed, json.dumps(e['agent_stats'].get('labels')), flush=True)\n            if video:\n                film(")
 m, buf = MODELS["qwen4"], io.BytesIO()
 rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", args.rev], capture_output=True, text=True, check=True).stdout.strip()
 ours = tarfile.open(fileobj=io.BytesIO(subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", rev, "gga_agent"], capture_output=True, check=True).stdout))
