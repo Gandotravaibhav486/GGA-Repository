@@ -156,7 +156,7 @@ if args.labels:
     RUN = RUN[:at[0]] + "ARMS = {'h02_off': ('gga_agent/agent.py', '0', '0'), 'h02_labels': ('gga_agent/agent.py', '0', '0')}" + RUN[at[1]:]
     RUN = swap(RUN, "cwd=NEW if coach == '1' else W,", "cwd=NEW,")
     RUN = swap(RUN, "PARLIAMENT_COACH=coach,", "PARLIAMENT_COACH=coach, PARLIAMENT_LABELS=str(int(arm == 'h02_labels')), PARLIAMENT_LABELS_DIR=str(OUT / 'labelled' / f'{game}_r{seed}'),")
-    RUN = swap(RUN, "s['switches']['explore'] != (arm == 'h02_on')", "s['switches']['explore'] or s['switches']['labels'] != (arm == 'h02_labels') or arm == 'h02_labels' and (not s['labels']['labelled'] or s['labels']['errors'])")
+    RUN = swap(RUN, "s['switches']['explore'] != (arm == 'h02_on')", "s['switches']['explore'] or s['switches']['labels'] != (arm == 'h02_labels') or arm == 'h02_labels' and (s['labels']['errors'] or s['labels']['late'] > s['labels']['labelled'] + s['labels']['nothing'])")
     RUN = swap(RUN, "            if video:\n                film(", "            if arm == 'h02_labels':\n                print('LABELS', game, seed, json.dumps(e['agent_stats'].get('labels')), flush=True)\n            if video:\n                film(")
 m, buf = MODELS["qwen4"], io.BytesIO()
 rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", args.rev], capture_output=True, text=True, check=True).stdout.strip()
