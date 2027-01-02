@@ -45,3 +45,17 @@ The interval is drawn over the seeds within each of these eight games, each game
 - The games are those in which names appear. A gain here would not hold for games where they do not, and says little about the hidden games as a whole; the wider interval, as if other games had been drawn, is reported beside it.
 - Six of the eight are development games, on which the names were built. The two held-out games have been used three times before, for other questions and for the first test.
 - The other figures reported: pictures with names, of these moved on, late, the planner's share of moves, the number of model replies and the typical reply time.
+- **Names cost a few answers.** The picture waits up to 0.11 s for the tracker. In the first test that version gave 564 answers a game against 611. This is part of what is tested, not taken out.
+- **A slip:** while looking for the cause of the lateness, one saved record of a `canvas_cruiser` game (held out) was printed, with part of the program written for it. Nothing was built on it, and that game is not in this test.
+
+## Is it ready?
+
+Built from commit `a9f8d3d`; nothing is uploaded or started. To build a part again:
+
+`python notebooks/m2_gga/three_way.py HOST_PROJECT OUT_DIR gga-labels-2-part-1 --labels a9f8d3d --part 1` (and the same with 2)
+
+Rehearsed on 2 Jan 2027 on a Mac, games of 45 s, with a made-up model that calls most things a hazard, so the scores and the names mean nothing. Both parts pass their start-up check, and no errors came up. In part 1 the tracker was slowed by 20 ms a frame on purpose: every picture with names then came from moved boxes, 93% of the pictures in Drone Turret and 64% in Rain Dodge, where 27% were still late. Not yet tried: with Qwen-4 on Kaggle.
+
+## The planner
+
+Before this, late looks were suspected of keeping the planner out as well. That is not so in Canvas Cruiser and Space Huggers: in 23 of 24 earlier games there it never once missed a move for want of a look. In Zero Volt X it did in 3 of 12 games.
