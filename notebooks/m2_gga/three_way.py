@@ -20,6 +20,7 @@ ap.add_argument("--record", default="8cf37de", help="the commit whose record of 
 ap.add_argument("--coach", default="a8c6349", help="the commit of the fourth agent, which has the coach")
 ap.add_argument("--second", action="store_true", help="the second run instead: the newer H02 with exploring, without and with the coach, on three seeds")
 ap.add_argument("--labels", help="the run of this commit without and with names on the player's picture, on three seeds")
+ap.add_argument("--part", choices="12", help="with --labels: this half of the new-salt run instead (results/m2/labels_salted_plan.md)")
 args = ap.parse_args()
 args.coach = args.labels or args.coach
 HOST, REPO = args.host.resolve(), Path(__file__).resolve().parents[2]
@@ -158,6 +159,18 @@ if args.labels:
     RUN = swap(RUN, "PARLIAMENT_COACH=coach,", "PARLIAMENT_COACH=coach, PARLIAMENT_LABELS=str(int(arm == 'h02_labels')), PARLIAMENT_LABELS_DIR=str(OUT / 'labelled' / f'{game}_r{seed}'),")
     RUN = swap(RUN, "s['switches']['explore'] != (arm == 'h02_on')", "s['switches']['explore'] or s['switches']['labels'] != (arm == 'h02_labels') or arm == 'h02_labels' and (s['labels']['errors'] or s['labels']['late'] > s['labels']['labelled'] + s['labels']['nothing'])")
     RUN = swap(RUN, "            if video:\n                film(", "            if arm == 'h02_labels':\n                print('LABELS', game, seed, json.dumps(e['agent_stats'].get('labels')), flush=True)\n            if video:\n                film(")
+if args.part:
+    HELD_OUT, SALT = "radius_raid,zero_volt_x", "labels-2"
+    GAMES = "asteroid_capitalist,drone_turret,brick_wall,gap_runner,gem_thruster,rain_dodge,radius_raid,zero_volt_x"
+    names = GAMES.split(",")
+    PLAYS = [(r, g) for r in "012" for g in names] + [("3", g) for g in names[::2]] if args.part == "1" else [("3", g) for g in names[1::2]] + [(r, g) for r in "456" for g in names]
+    SEEDS = ",".join(sorted({r for r, _ in PLAYS}))
+    RUN = swap(RUN, "'--out', str(out / arm)]", f"'--out', str(out / arm), '--salt', {SALT!r}]")
+    RUN = swap(RUN, "enumerate((r, g) for r in SEEDS.split(',') for g in GAMES.split(','))", f"enumerate({PLAYS!r})")
+    RUN = swap(RUN, "and seed == SEEDS.split(',')[0] ", "and False ")
+    RUN = swap(RUN, "s['switches']['labels'] != (arm == 'h02_labels')", "s['switches']['labels'] != (arm == 'h02_labels') or s['switches']['labels_catch'] != (arm == 'h02_labels')")
+    RUN = swap(RUN, "'three_way.py', str(W)", "'salted.py', str(W)")
+    RUN = swap(RUN, "{len(SEEDS.split(\",\")) * len(GAMES.split(\",\"))} games and seeds", str(len(PLAYS)) + " games and seeds")
 m, buf = MODELS["qwen4"], io.BytesIO()
 rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", args.rev], capture_output=True, text=True, check=True).stdout.strip()
 ours = tarfile.open(fileobj=io.BytesIO(subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", rev, "gga_agent"], capture_output=True, check=True).stdout))
@@ -185,6 +198,7 @@ with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             tar.addfile(f, ours.extractfile(f))
     text("agents/qwen4_server.py", server)
     text("reflex_h08/agent_on.py", h08)
+    text("salted.py", (REPO / "experiments/salted.py").read_text())
     text("three_way.py", (REPO / "experiments/three_way.py").read_text())
 cells = [f"CODE = {base64.b64encode(buf.getvalue()).decode()!r}\nMODEL, WAIT, ENV = 'qwen4', 4500, {m['env']!r}\nSERVER, MEANWHILE = ['--context', '65536', '--parallel', '12'], []\n" + SETUP,
          f"GAMES, HELD_OUT, SEEDS = {GAMES!r}, {HELD_OUT!r}, {SEEDS!r}\nMINUTES, STOP_MIN, GATE = {MINUTES}, {STOP_MIN}, 1.5\n" + RUN]

@@ -54,6 +54,13 @@ got = dict(p.marks[149])
 assert set(got) == {"YOU", "hazard", "pickup"} and all(np.hypot(got[n][0] - true[t][0], got[n][1] - true[t][1]) < 6 for n, t in (("YOU", "me"), ("hazard", "ball"), ("pickup", "box"))), (got, true)
 print("after answers that agree each thing has its name, where it is")
 
+assert p.newest(149) == (p.marks[149], 0) and p.newest(152) == (None, 0)
+late, behind = p.newest(151)
+true = scene(151)[1]
+assert behind == 2 and all(np.hypot(dict(late)[n][0] - true[t][0], dict(late)[n][1] - true[t][1]) < 3 for n, t in (("YOU", "me"), ("hazard", "ball"), ("pickup", "box"))), (late, true)
+assert p.marks[149][0][1] == got[p.marks[149][0][0]]             # what was kept is not changed by it
+print("up to two frames late, the boxes are moved on to where the things are by now; later than that there are none")
+
 p, *_ = film([(at, dict(r, ball=("hazard", "pickup")[i % 2], box="text"), w) for i, (at, r, w) in enumerate(three)])
 assert set(dict(p.marks[149])) == {"YOU"}, p.marks[149]
 print("answers that contradict each other, and letters, give no name")
@@ -81,6 +88,6 @@ same, told = think(lambda j, at: marks.picture(j, [], (W, H)))
 assert "program" not in told and "has not changed" in told and np.abs(np.asarray(same, int) - np.asarray(plain, int)).max() < 3
 _, told = think(lambda j, at: marks.picture(j, things, (W, H)), scene(60)[0])
 assert "has not changed" not in told
-assert marks.picture(jpeg, None, (W, H)) is None and marks.summary() == dict(labelled=2, nothing=1, late=1, errors=0, you=2, things=2, why=None), marks.summary()
+assert marks.picture(jpeg, None, (W, H)) is None and marks.summary() == dict(labelled=2, nothing=1, late=1, errors=0, you=2, things=2, moved=0, why=None), marks.summary()
 print("boxes and one line about them are sent when there is something to name, else the picture as it was; a screen that stands still is still noticed")
 print("ok")

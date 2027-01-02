@@ -18,6 +18,7 @@ SIDE, BOXES, NAMES, BIG, AGREE, SEEN = 768, 12, 4, .1, .7, 8.0   # longest side,
                                                        # that must agree; spread of colour below which a place is empty
 SAME = dict(hazard="bad", enemy="bad", pickup="good", goal="good")       # answers that do not contradict each other
 COLOURS = dict(YOU=(90, 255, 90), enemy=(70, 70, 255), hazard=(40, 150, 255), pickup=(50, 235, 255), goal=(255, 200, 60), helper=(255, 255, 120), projectile=(255, 120, 255))      # BGR
+BEHIND = 2                                             # frames the tracker may be behind the picture; its boxes are then moved on by their speed
 KEEP = os.environ.get("PARLIAMENT_LABELS_DIR")       # a record: one in 40 of the pictures sent goes there; none when PARLIAMENT_RULES_TEXT=0
 TOLD = "The coloured boxes and names in the picture are not part of the game: a program drew them on what it follows{you}. They can be wrong or missing; trust what you see."
 
@@ -28,6 +29,7 @@ class Naming(Player):
     def __init__(self, width, height):
         super().__init__(width, height)
         self.said, self.agree, self.marks = {}, deque(maxlen=4), {}       # {track id or ("look", kind): [role, ...]}; whether the last answers meant what is followed; {frame: things}
+        self.speeds = {}                                       # {frame: [(vx, vy) of each of its things]}
 
     def question(self):
         a = self.player
@@ -77,16 +79,30 @@ class Naming(Player):
 
     def _output(self):
         super()._output()
-        out, big = [], BIG * self.w * self.h
+        out, big, speed = [], BIG * self.w * self.h, {}
         for a in self.tracks:
             if a is not self.player and not a.missed and a.age >= 3 and a.w * a.h <= big and 0 <= a.x < self.w and 0 <= a.y < self.h and (r := self.role(a)) in COLOURS and self._there(a):
                 out.append((r, [a.x, a.y, a.w, a.h]))
+                speed[id(out[-1][1])] = a.vx, a.vy
         a, me = self.player, []
         if a is not None and not a.missed and a.w * a.h <= big and len(self.agree) >= 2 and sum(self.agree) >= AGREE * len(self.agree):
             me = [("YOU", [a.x, a.y, a.w, a.h])]
+            speed[id(me[0][1])] = a.vx, a.vy
             out = [(r, b) for r, b in out if abs(b[0] - a.x) > .3 * max(a.w, b[2]) or abs(b[1] - a.y) > .3 * max(a.h, b[3])]       # its own box may lie around it
-        self.marks[self.frame] = [p for r in COLOURS for p in [q for q in out if q[0] == r][:BOXES]] + me
-        self.marks.pop(self.frame - 60, None)
+        things = [p for r in COLOURS for p in [q for q in out if q[0] == r][:BOXES]] + me
+        self.speeds[self.frame] = [speed[id(b)] for _, b in things]
+        self.marks[self.frame] = things                          # last: another thread reads them
+        self.marks.pop(self.frame - 60, None), self.speeds.pop(self.frame - 60, None)
+
+    def newest(self, frame):
+        """(things, frames behind) for a picture the tracker may not have reached yet, or (None, 0) when it is too far behind."""
+        for n in range(BEHIND + 1):
+            if (things := self.marks.get(frame - n)) is not None:
+                if n:
+                    things = [(r, [x + n * vx, y + n * vy, w, h]) for (r, (x, y, w, h)), (vx, vy) in zip(things, self.speeds.get(frame - n, ()))]
+                    things = [(r, b) for r, b in things if 0 <= b[0] < self.w and 0 <= b[1] < self.h]
+                return things, n
+        return None, 0
 
 
 def draw(jpeg, size, things):
@@ -115,7 +131,7 @@ def small(jpeg):
 
 class Labels:
     def __init__(self):
-        self.lock, self.count = threading.Lock(), dict(labelled=0, nothing=0, late=0, errors=0, you=0, things=0)
+        self.lock, self.count = threading.Lock(), dict(labelled=0, nothing=0, late=0, errors=0, you=0, things=0, moved=0)
         self.why = None
 
     def add(self, **n):
@@ -123,7 +139,7 @@ class Labels:
             for k, v in n.items():
                 self.count[k] += v
 
-    def picture(self, jpeg, things, size):
+    def picture(self, jpeg, things, size, behind=0):
         """(picture, what to tell about it), or None when there is nothing to mark. things: of this very picture, None when the tracker is late."""
         if things is None:
             self.add(late=1)
@@ -132,7 +148,7 @@ class Labels:
             self.add(nothing=1)
             return None
         you = things[-1][0] == "YOU"
-        self.add(labelled=1, you=you, things=len(things) - you)
+        self.add(labelled=1, you=you, things=len(things) - you, moved=behind > 0)
         pic = draw(jpeg, size, things)
         if KEEP and TEXT and self.count["labelled"] % 40 == 1:
             os.makedirs(KEEP, exist_ok=True)

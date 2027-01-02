@@ -19,7 +19,7 @@ from gga_agent.lesson import Lesson, found       # noqa: E402
 from gga_agent.coach import Coach         # noqa: E402
 from gga_agent.badmoves import Memory, jobs    # noqa: E402
 from gga_agent.labels import Labels, Naming, small as thumb       # noqa: E402
-from gga_agent.switches import AGAIN, BADMOVES, COACH, EXPLORE, LABELS, LESSON, METER, PLAYER, STATE    # noqa: E402
+from gga_agent.switches import AGAIN, BADMOVES, CATCH, COACH, EXPLORE, LABELS, LESSON, METER, PLAYER, STATE    # noqa: E402
 
 
 class Helper(live.Helper):
@@ -142,7 +142,8 @@ class Agent(live.Agent):
         try:
             watch, f = self.watch, round(at * self.watch_info["fps"])
             self.eyes.wait(f, live.LOOK)
-            return marks.picture(jpeg, watch.p.marks.get(f), self.size)
+            things, behind = watch.p.newest(f) if CATCH else (watch.p.marks.get(f), 0)
+            return marks.picture(jpeg, things, self.size, behind)
         except Exception as exc:
             marks.add(errors=1)
             marks.why = f"{type(exc).__name__}: {exc}"[:160]

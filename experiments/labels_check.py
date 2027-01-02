@@ -1,11 +1,12 @@
 """How right the names drawn by gga_agent/labels.py are, on the host project's recordings of development games with the answers a vision model gave there:
-python experiments/labels_check.py HOST_PROJECT OUT_DIR [RECORDING]. Writes some labelled pictures of every game and a table: names on the right sort of thing, things that got their name."""
+python experiments/labels_check.py HOST_PROJECT OUT_DIR [RECORDING [BEHIND [still]]]. BEHIND: frames the tracker is late; still: its boxes are not moved on. Writes some labelled pictures of every game and a table: names on the right sort of thing, things that got their name."""
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 HOST, OUT, R = Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3] if len(sys.argv) > 3 else "r0"
+BEHIND, STILL = int(sys.argv[4]) if len(sys.argv) > 4 else 0, "still" in sys.argv[5:]
 sys.path[:0] = [str(HOST), str(HOST / "agents"), str(HOST / "data/gga_official"), str(Path(__file__).resolve().parents[1])]
 import cv2                                                 # noqa: E402
 import numpy as np                                         # noqa: E402
@@ -35,7 +36,9 @@ def one(game):
             asked[f] = p.question()
         if f < 200 or f % 20:
             continue
-        things = p.marks[f]
+        late, p.marks = p.marks, {k: v for k, v in p.marks.items() if k <= f - BEHIND}
+        things = p.marks.get(f - BEHIND) if STILL else p.newest(f)[0]
+        p.marks = late
         t = truth.get(f) or {}
         if f % 320 == 0 and (not truth or (truth.get(f) or {}).get("phase") == "play"):
             pics.append(cv2.imdecode(np.frombuffer(draw(frames[f], (w, h), things) if things else frames[f], np.uint8), 1))
@@ -75,7 +78,7 @@ def one(game):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     games = sorted(d.name for d in (HOST / "runs/p1/rec").iterdir() if (d / R).is_dir())
-    with ProcessPoolExecutor(6) as ex:
+    with ProcessPoolExecutor(5) as ex:
         res = list(ex.map(one, games))
     (OUT / "labels.json").write_text(json.dumps(res, indent=1))
     pc = lambda a, b: f"{a / b:.0%} of {b}" if b else "-"
