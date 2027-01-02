@@ -19,7 +19,7 @@ when the rules change. The target is the Kaggle
 | Leaderboard, 31 Dec 2026 (exploring on) | **0.089** public score; our H08 entry of 30 Dec has 0.180. Which part loses the points is not known |
 | H08 and three versions of H02, 8 games, 64 plays | [No clear winner](results/m2/three_way.md): H08 0.171, H02 0.181, with exploring 0.187, with the coach 0.178 |
 | The coach with exploring on, 8 games, 48 plays | [No clear winner](results/m2/coach_with_exploring.md): 0.177 without, 0.163 with it |
-| Names on the player's picture (`PARLIAMENT_LABELS`, off by default) | Names right in 96 to 99% of cases on recordings; **no score yet**, [the test](results/m2/labelled_picture.md) is prepared, not started |
+| Names on the player's picture (`PARLIAMENT_LABELS`, off by default) | Names right in 96 to 99% of cases on recordings; [24 pairs](results/m2/labelled_picture.md): **no clear winner** (0.161 with names, 0.172 without; better in 11, worse in 12); only 30% of pictures had names |
 | Telling the model what was found, exploring again when stuck (`PARLIAMENT_LESSON`, `PARLIAMENT_AGAIN`, both off by default) | Both passed their local rules; **no score with Qwen-4 yet** ([results](results/m2/explore_again_local.md), [plan](results/m2/explore_again_plan.md)) |
 | Memory of bad moves (`PARLIAMENT_BADMOVES`, off by default) | Finds useless controls, but **no gain** in 7 local games: 0.077 without, 0.076 with. With Qwen-4 on Off Line, 2 plays each way: 0.074 without, 0.086 with, one better and one worse: undecided ([details](results/m2/bad_moves.md)) |
 | Rule-change additions, GGA games | Not started |
